@@ -1,0 +1,14 @@
+name: Windows x64
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -A x64
+      - run: cmake --build build --config Release --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DJ-JHOON-Analyzer
+          path: build/Analyzer_artefacts/Release
+          if-no-files-found: error
