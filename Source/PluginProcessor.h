@@ -19,6 +19,12 @@ public:
             transport.getNextAudioBlock (info);
         }
         meters.process (b.getArrayOfReadPointers(), getTotalNumInputChannels(), b.getNumSamples());
+        if (monoMonitor && b.getNumChannels() > 1)  // solo escucha; se mide antes
+        {
+            b.addFrom (0, 0, b, 1, 0, b.getNumSamples());
+            b.applyGain (0, 0, b.getNumSamples(), 0.5f);
+            b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
+        }
     }
     using juce::AudioProcessor::processBlock;
 
@@ -37,6 +43,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     Meters meters;
+    std::atomic<bool> monoMonitor { false };
     juce::AudioFormatManager formats;
     juce::TimeSliceThread reader { "lectura" };
     std::unique_ptr<juce::AudioFormatReaderSource> source;

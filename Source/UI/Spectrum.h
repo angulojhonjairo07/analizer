@@ -46,7 +46,14 @@ struct Spectrum : public juce::Component
             const float y = yOf (juce::jlimit (-90.0, 0.0, (double) juce::Decibels::gainToDecibels (mag * 4.0f / (float) N, -90.0f)));
             if (x <= area.getX()) path.startNewSubPath (x, y); else path.lineTo (x, y);
         }
-        g.setColour (juce::Colour (0xffff2a2a));
+        auto fill = path;
+        fill.lineTo (area.getRight(), area.getBottom());
+        fill.lineTo (area.getX(), area.getBottom());
+        fill.closeSubPath();
+        g.setGradientFill (juce::ColourGradient (juce::Colour (0xeeff3a12), 0.0f, area.getY(),
+                                                 juce::Colour (0x44800008), 0.0f, area.getBottom(), false));
+        g.fillPath (fill);
+        g.setColour (juce::Colour (0xffffb020));
         g.strokePath (path, juce::PathStrokeType (1.5f));
     }
 
