@@ -44,7 +44,7 @@ struct Spectrum : public juce::Component
             float mag = 0.0f;
             for (int b = lo; b <= hi; ++b) mag = std::max (mag, std::abs (data[(size_t) b]));
             const float y = yOf (juce::jlimit (-90.0, 0.0, (double) juce::Decibels::gainToDecibels (mag * 4.0f / (float) N, -90.0f)));
-            if (path.isEmpty()) path.startNewSubPath (x, y); else path.lineTo (x, y);
+            if (x <= area.getX()) path.startNewSubPath (x, y); else path.lineTo (x, y);
         }
         g.setColour (juce::Colour (0xffff2a2a));
         g.strokePath (path, juce::PathStrokeType (1.5f));

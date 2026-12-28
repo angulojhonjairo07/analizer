@@ -4,7 +4,7 @@
 struct Analysis
 {
     bool signal = false, stereo = false, tone = false;
-    double corr = 0, width = 0, balance = 0, monoLoss = 0, thd = 0, thdn = 0;
+    double corr = 0, width = 0, balance = 0, monoLoss = 0, thd = 0, thdn = 0, hz = 0, level = 0;
     std::array<double, 7> bands {};  // dBFS
 };
 
@@ -58,6 +58,8 @@ inline Analysis analyze (const float* L, const float* R, double sr, std::vector<
         double harm = 0;
         for (int h = 2; h <= 10 && h * exact < hi; ++h) harm += around ((int) std::lround (h * exact));
         a.tone = true;
+        a.hz = exact * sr / N;
+        a.level = 10 * std::log10 (fund);
         a.thd = 100 * std::sqrt (harm / fund);
         a.thdn = 100 * std::sqrt (std::max (0.0, total - fund) / fund);
     }

@@ -15,6 +15,11 @@ struct Scope : public juce::Component
             R[(size_t) i] = meters.ringR[(size_t) ((start + i) % N)].load();
         }
         last = analyze (L.data(), R.data(), sr, spec);
+        // THD solo con un tono quieto durante 1 s (20 lecturas)
+        const bool same = last.tone && std::abs (last.hz - hz) < 0.5 && std::abs (last.level - level) < 0.1;
+        stable = same ? stable + 1 : 0;
+        hz = last.hz; level = last.level;
+        last.tone = stable >= 20;
         history[(size_t) pos] = (float) last.corr;
         pos = (pos + 1) % (int) history.size();
         repaint();
@@ -39,7 +44,7 @@ struct Scope : public juce::Component
                         gonio.getCentreY() - r * juce::jlimit (-0.7f, 0.7f, (R[i] + L[i]) * 0.5f), 1.5f, 1.5f);
 
         const float bw = (float) area.getWidth() / 7.0f;
-        const char* names[] = { "Sub", "Bass", "LoMid", "Mid", "HiMid", "Pres", "Brill" };
+        const char* names[] = { "20", "60", "250", "500", "2k", "4k", "6k" };
         g.setFont (juce::FontOptions (10.0f));
         for (int i = 0; i < 7; ++i)
         {
@@ -69,5 +74,6 @@ struct Scope : public juce::Component
     std::vector<float> L = std::vector<float> (Meters::fftSize), R = L;
     std::vector<std::complex<float>> spec = std::vector<std::complex<float>> (Meters::fftSize);
     std::array<float, 200> history {};
-    int pos = 0;
+    int pos = 0, stable = 0;
+    double hz = 0, level = 0;
 };
