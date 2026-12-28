@@ -8,12 +8,14 @@
 #include "UI/Dashboard.h"
 #include "UI/History.h"
 #include "UI/Help.h"
+#include "UI/Settings.h"
+#include "UI/Logo.h"
 
 class AnalyzerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit AnalyzerEditor (AnalyzerProcessor&);
-    ~AnalyzerEditor() override { setLookAndFeel (nullptr); }
+    ~AnalyzerEditor() override { processor.savePrefs(); setLookAndFeel (nullptr); }
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -32,5 +34,6 @@ private:
     History history;
     Help help;
     int helpCount = 0;
+    Settings settings;
     juce::TextButton resetButton { "REINICIAR" };
 };

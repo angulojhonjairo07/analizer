@@ -29,11 +29,15 @@ public:
             if (lock.isLocked() && ref.getNumSamples() > 0)
             {
                 const float gain = refGain;
+                const int total = ref.getNumSamples();
+                const int from = juce::jlimit (0, total - 1, (int) (loopStart * total));
+                const int to = juce::jlimit (from + 1, total, (int) (loopEnd * total));
                 for (int i = 0; i < b.getNumSamples(); ++i)
                 {
+                    if (refPos < from || refPos >= to) refPos = from;
                     for (int c = 0; c < b.getNumChannels(); ++c)
                         b.setSample (c, i, gain * ref.getSample (juce::jmin (c, ref.getNumChannels() - 1), refPos));
-                    if (++refPos >= ref.getNumSamples()) refPos = 0;
+                    ++refPos;
                 }
                 return;
             }
@@ -79,6 +83,37 @@ public:
     std::atomic<float> refGain { 1.0f };
     float refLufs = Meters::none, refPeak = 0.0f;
     std::vector<std::complex<float>> refSpec;  // solo hilo de interfaz
+
+    std::atomic<float> loopStart { 0.0f }, loopEnd { 1.0f };
+    float specCal = 5.0f;  // dB solo de dibujo
+    static juce::PropertiesFile::Options prefsOptions()
+    {
+        juce::PropertiesFile::Options o;
+        o.applicationName = "AudioAnalyzerPro";
+        o.folderName = "DJ JHOON";
+        o.filenameSuffix = ".settings";
+        o.osxLibrarySubFolder = "Application Support";
+        return o;
+    }
+    void loadPrefs()
+    {
+        juce::PropertiesFile f (prefsOptions());
+        width = f.getIntValue ("width", width);
+        height = f.getIntValue ("height", height);
+        tab = f.getIntValue ("tab", tab);
+        specMode = f.getIntValue ("mode", specMode);
+        specTilt = f.getIntValue ("tilt", specTilt);
+        target = f.getIntValue ("target", target);
+        specCal = (float) f.getDoubleValue ("cal", specCal);
+    }
+    void savePrefs()
+    {
+        juce::PropertiesFile f (prefsOptions());
+        f.setValue ("width", width); f.setValue ("height", height); f.setValue ("tab", tab);
+        f.setValue ("mode", specMode); f.setValue ("tilt", specTilt);
+        f.setValue ("target", target); f.setValue ("cal", (double) specCal);
+        f.saveIfNeeded();
+    }
 
     int specMode = 1, specTilt = 2, target = 0;
     std::array<std::atomic<float>, 32> marks {};

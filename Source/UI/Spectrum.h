@@ -55,7 +55,7 @@ public:
             const double half = std::pow (2.0, step / 2);
             double power = bandPower (data, f / half, f * half, binHz) * 4.0 / (N * sw2);
             if (choice == 4) power = std::norm (data[(size_t) juce::jlimit (1, N / 2 - 1, (int) (f / binHz + 0.5))]) * 16.0 / ((double) N * N);
-            const double db = power > 1e-12 ? 10.0 * std::log10 (power) + slope * std::log2 (f / 1000.0) : -90.0;
+            const double db = power > 1e-12 ? 10.0 * std::log10 (power) + slope * std::log2 (f / 1000.0) + processor.specCal : -90.0;
             freq.push_back (f);
             now.push_back ((float) juce::jlimit (-90.0, 0.0, db));
         }
@@ -75,7 +75,7 @@ public:
                 const double half = std::pow (2.0, step / 2);
                 double p = bandPower (processor.refSpec, f / half, f * half, binHz) * 4.0 / (N * sw2);
                 if (choice == 4) p = std::norm (processor.refSpec[(size_t) juce::jlimit (1, N / 2 - 1, (int) (f / binHz + 0.5))]) * 16.0 / ((double) N * N);
-                other.push_back ((float) (p > 1e-12 ? 10.0 * std::log10 (p) + slope * std::log2 (f / 1000.0) + offset : -90.0));
+                other.push_back ((float) (p > 1e-12 ? 10.0 * std::log10 (p) + slope * std::log2 (f / 1000.0) + offset + processor.specCal : -90.0));
             }
         }
         repaint();

@@ -6,6 +6,7 @@ AnalyzerProcessor::AnalyzerProcessor()
           .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
 {
     formats.registerBasicFormats();
+    loadPrefs();
 }
 
 bool AnalyzerProcessor::loadFile (const juce::File& f)
@@ -102,7 +103,7 @@ void AnalyzerProcessor::setStateInformation (const void* data, int size)
         specMode = juce::jlimit (0, 4, in.readInt());
         specTilt = juce::jlimit (0, 3, in.readInt());
     }
-    if (size >= 24) target = juce::jlimit (0, 6, in.readInt());
+    if (size >= 24) target = juce::jlimit (0, 10, in.readInt());
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AnalyzerProcessor(); }

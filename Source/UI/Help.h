@@ -8,7 +8,7 @@ class Help : public juce::Component
 public:
     Help (AnalyzerProcessor& p, Scope& sc) : processor (p), scope (sc)
     {
-        for (int i = 0; i < 7; ++i) platform.addItem (targets[i].name, i + 1);
+        for (int i = 0; i < 11; ++i) platform.addItem (targets[i].name, i + 1);
         platform.setSelectedId (p.target + 1, juce::dontSendNotification);
         platform.onChange = [this] { processor.target = platform.getSelectedId() - 1; update(); };
         text.setMultiLine (true);

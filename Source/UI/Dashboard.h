@@ -7,6 +7,7 @@ class Dashboard : public juce::Component
 public:
     using R = juce::Rectangle<float>;
     juce::ComboBox mono;
+    int page = 0;
 
     Dashboard (AnalyzerProcessor& p, Scope& s) : processor (p), scope (s)
     {
@@ -35,6 +36,19 @@ public:
         box[6] = row;
         const float part[] = { 0.28f, 0.20f, 0.17f, 0.21f, 0.14f };
         for (int i = 0; i < 5; ++i) box[7 + i] = area.removeFromLeft (w * part[i]);
+        if (page != 0)  // pestanas: solo sus paneles, el resto fuera de vista
+        {
+            for (auto& b : box) b = { -3000.0f, -3000.0f, 300.0f, 200.0f };
+            std::vector<int> show { 0 };
+            if (page == 3) show = { 2, 8 };
+            if (page == 4) show = { 4, 11 };
+            if (page == 5) show = { 5 };
+            if (page == 6) show = { 6, 3 };
+            if (page == 7) show = { 9, 10, 7 };
+            auto all = getLocalBounds().toFloat();
+            const float each = all.getWidth() / (float) show.size();
+            for (int i : show) box[i] = all.removeFromLeft (each);
+        }
         auto m = box[11].reduced (12.0f);
         m.removeFromTop (20.0f);
         mono.setBounds (m.removeFromTop (juce::jmin (32.0f, m.getHeight() * 0.5f)).toNearestInt());

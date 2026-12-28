@@ -1,7 +1,8 @@
 #include "PluginEditor.h"
 
-AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p), scope (p.meters), fileBar (p), dash (p, scope), history (p.meters), help (p, scope)
+AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p), scope (p.meters), fileBar (p), dash (p, scope), history (p.meters), help (p, scope), settings (p)
 {
+    addChildComponent (settings);
     addChildComponent (help);
     addChildComponent (history);
     setLookAndFeel (&look);
@@ -35,9 +36,10 @@ AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p)
     add ("FORMATO", { "Sample Rate", "Canales", "Bit Depth" });                                      // 7
     add ("SETTINGS", { "Tamano: arrastra la esquina", "Audio (Standalone): boton Options" });        // 8
 
+    const int savedW = processor.width, savedH = processor.height;
     setResizable (true, true);
     setResizeLimits (960, 560, 1920, 1120);
-    setSize (processor.width, processor.height);
+    setSize (savedW, savedH);
     selectTab (processor.tab);
     timerCallback();
     startTimerHz (20);
@@ -81,6 +83,7 @@ void AnalyzerEditor::timerCallback()
               "Canales|" + juce::String (processor.getTotalNumInputChannels()), "Bit Depth" });
     if (spectrum.isVisible()) spectrum.update();
     history.tick();
+    if (settings.isVisible()) settings.repaint();
     if (help.isVisible() && ++helpCount % 20 == 0) help.update();
     if (dash.isVisible()) dash.tick (sr);
 }
@@ -89,56 +92,44 @@ void AnalyzerEditor::resized()
 {
     processor.width = getWidth();
     processor.height = getHeight();
-
     auto area = getLocalBounds().reduced (8);
     area.removeFromTop (64);
     auto bar = area.removeFromTop (36);
     for (int i = 0; i < tabs.size(); ++i)
         tabs[i]->setBounds (bar.removeFromLeft (bar.getWidth() / (tabs.size() - i)).reduced (2));
     area.removeFromBottom (46);
-    dash.setVisible (false);
-    history.setVisible (false);
-    help.setVisible (false);
-
-    for (auto* p : panels) p->setVisible (false);
     fileBar.setBounds (8, getHeight() - 32, getWidth() - 132, 24);
     fileBar.view.setBounds (getLocalBounds().reduced (60, 120));
-    spectrum.setVisible (false);
-    scope.setVisible (false);
     resetButton.setBounds (getWidth() - 118, getHeight() - 32, 110, 24);
-    auto place = [this] (int i, juce::Rectangle<int> r)
-    {
-        juce::Component* view = panels[i];
-        if (i == 1) view = &spectrum;
-        if (i == 3) view = &scope;
-        view->setBounds (r);
-        view->setVisible (true);
-    };
 
-    if (processor.tab == 0)
-    {
-        dash.setBounds (area);
-        dash.setVisible (true);
-        spectrum.setBounds (dash.spectrumArea() + area.getPosition());
-        spectrum.setVisible (true);
-        spectrum.toFront (false);
-    }
+    for (auto* p : panels) p->setVisible (false);
+    for (juce::Component* c : { (juce::Component*) &dash, (juce::Component*) &spectrum, (juce::Component*) &scope,
+                                (juce::Component*) &history, (juce::Component*) &help, (juce::Component*) &settings })
+        c->setVisible (false);
+
+    const int tab = processor.tab;
+    if (tab == 1) { spectrum.setBounds (area); spectrum.setVisible (true); }
+    else if (tab == 8) { settings.setBounds (area); settings.setVisible (true); }
+    else if (tab == 9) { help.setBounds (area); help.setVisible (true); help.update(); }
     else
     {
-        // pestana -> panel
-        const int map[] = { 0, 1, 0, 2, 3, 4, 5, 6, 8, 8 };
-        if (processor.tab == 2)
+        if (tab == 2)
         {
             history.setBounds (area.removeFromBottom (area.getHeight() / 2));
             history.setVisible (true);
         }
-        place (map[processor.tab], area);
-        if (processor.tab == 9)
+        // Las pestanas se dibujan ampliadas
+        const float zoom = tab == 0 ? 1.0f : tab == 2 ? 1.15f : 1.5f;
+        dash.page = tab;
+        dash.setTransform (juce::AffineTransform::scale (zoom));
+        dash.setBounds ((area.toFloat() / zoom).toNearestInt());
+        dash.resized();
+        dash.setVisible (true);
+        if (tab == 0)
         {
-            panels[8]->setVisible (false);
-            help.setBounds (area);
-            help.setVisible (true);
-            help.update();
+            spectrum.setBounds (dash.spectrumArea() + area.getPosition());
+            spectrum.setVisible (true);
+            spectrum.toFront (false);
         }
     }
 }
@@ -155,23 +146,11 @@ void AnalyzerEditor::paint (juce::Graphics& g)
         g.setFont (juce::FontOptions (size, style));
         g.drawText (juce::String::fromUTF8 (t), r, j);
     };
-    juce::Path plate;  // placa metalica del logotipo
-    plate.addQuadrilateral (6.0f, 4.0f, 330.0f, 4.0f, 300.0f, 68.0f, 6.0f, 68.0f);
-    g.setGradientFill (juce::ColourGradient (juce::Colour (0xff3a3a42), 0.0f, 0.0f, juce::Colour (0xff0b0b0d), 0.0f, 68.0f, false));
-    g.fillPath (plate);
-    g.setColour (red);
-    g.strokePath (plate, juce::PathStrokeType (1.5f));
-    juce::Path crown;
-    crown.startNewSubPath (135.0f, 16.0f);
-    const juce::Point<float> points[] = { { 130, 4 }, { 144, 11 }, { 153, 2 }, { 162, 11 }, { 176, 4 }, { 171, 16 } };
-    for (auto p : points)
-        crown.lineTo (p);
-    crown.closeSubPath();
-    g.fillPath (crown);
+    g.drawImageWithin (juce::ImageCache::getFromMemory (logoJhoon, (int) sizeof (logoJhoon)), 12, 3, 280, 66,
+                       juce::RectanglePlacement::centred);
+    g.drawImageWithin (juce::ImageCache::getFromMemory (logoBerman, (int) sizeof (logoBerman)), getWidth() / 2 - 120, 8, 240, 54,
+                       juce::RectanglePlacement::centred);
     const int bi = juce::Font::bold | juce::Font::italic;
-    text ("DJ JHOON", { 20.0f, 13.0f, 280.0f, 34.0f }, 36.0f, juce::Colours::white, bi, juce::Justification::centred);
-    text ("AUDIO ANALYZER PRO", { 20.0f, 46.0f, 280.0f, 20.0f }, 17.0f, red, bi, juce::Justification::centred);
-    text ("BERMAN RECORD", { w * 0.5f - 110.0f, 20.0f, 220.0f, 30.0f }, 21.0f, juce::Colours::silver, juce::Font::bold, juce::Justification::centred);
     g.setColour (red);
     for (int i = 0; i < 12; ++i)
     {
@@ -193,7 +172,7 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     g.setColour (red);
     g.fillRect (8.0f, 70.0f, w - 16.0f, 2.0f);
     g.fillRect (8.0f, h - 53.0f, w - 16.0f, 1.0f);
-    text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);
+    text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R   v1.1", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);
     text ("DJ JHOON", { 14.0f, h - 52.0f, 150.0f, 18.0f }, 14.0f, juce::Colours::silver, bi, juce::Justification::centredLeft);
     text ("BERMAN RECORD", { w - 164.0f, h - 52.0f, 150.0f, 18.0f }, 13.0f, juce::Colours::silver, bi, juce::Justification::centredRight);
 }

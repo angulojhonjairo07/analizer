@@ -7,7 +7,8 @@
 // Referencias de 2026; las plataformas pueden cambiarlas
 struct Target { const char* name; double lufs, ceiling; };
 inline const Target targets[] = { { "Spotify", -14, -1 }, { "Apple Music", -16, -1 }, { "YouTube", -14, -1 },
-    { "TIDAL", -14, -1 }, { "Amazon Music", -14, -2 }, { "Deezer", -15, -1 }, { "Club / mezcla fuerte", -8, -1 } };
+    { "TIDAL", -14, -1 }, { "Amazon Music", -14, -2 }, { "Deezer", -15, -1 }, { "Club / mezcla fuerte", -8, -1 },
+    { "Reggaeton (orientativo)", -8, -1 }, { "Trap (orientativo)", -8, -1 }, { "Afrobeat (orientativo)", -9, -1 }, { "Boom bap (orientativo)", -10, -1 } };
 
 struct Metrics
 {
