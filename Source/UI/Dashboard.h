@@ -40,6 +40,17 @@ public:
         mono.setBounds (m.removeFromTop (juce::jmin (32.0f, m.getHeight() * 0.5f)).toNearestInt());
     }
 
+    void mouseDoubleClick (const juce::MouseEvent& e) override
+    {
+        const auto at = e.position;
+        auto& k = processor.meters.partReset;
+        if (box[0].contains (at)) k |= 1;
+        if (box[2].contains (at) || box[8].contains (at) || box[10].contains (at)) { k |= 2; processor.markCount = 0; }
+        if (box[6].contains (at)) k |= 4;
+        if (box[3].contains (at)) wave.fill ({});
+        if (box[4].contains (at) || box[5].contains (at)) scope.history.fill (0.0f);
+    }
+
     void tick (double sr)
     {
         auto& m = processor.meters;
@@ -87,6 +98,9 @@ public:
             g.setColour (red);
             g.fillEllipse (head.getX(), head.getCentreY() - 4.0f, 9.0f, 9.0f);
             text (title, head.withTrimmedLeft (15.0f), 12.0f, juce::Colours::white, juce::Justification::centredLeft);
+            g.setGradientFill (juce::ColourGradient (red.withAlpha (0.35f), head.getX(), head.getY(),
+                                                     red.withAlpha (0.0f), head.getRight(), head.getY(), false));
+            g.fillRect (head.withTrimmedTop (16.0f));
             return r;
         };
         auto row = [&] (R r, const char* name, const juce::String& v, juce::Colour c)
@@ -164,7 +178,13 @@ public:
             g.fillRect (c.x + rad * juce::jlimit (-0.7f, 0.7f, (scope.R[i] - scope.L[i]) * 0.6f),
                         c.y - rad * juce::jlimit (-0.7f, 0.7f, (scope.R[i] + scope.L[i]) * 0.6f), 1.5f, 1.5f);
         text ("WIDTH", side.removeFromTop (side.getHeight() * 0.4f), 11.0f, juce::Colours::white);
-        text (a.signal ? juce::String (juce::roundToInt (a.width)) + "%" : "N/A", side, 20.0f, juce::Colours::white);
+        text (a.signal ? juce::String (juce::roundToInt (a.width)) + "%" : "N/A", side.removeFromTop (24.0f), 20.0f, juce::Colours::white);
+        const float kr = juce::jmin (side.getWidth(), side.getHeight()) * 0.4f;
+        juce::Path arc;
+        arc.addCentredArc (side.getCentreX(), side.getCentreY(), kr, kr, 0.0f, -2.4f,
+                           -2.4f + 4.8f * juce::jlimit (0.01f, 1.0f, a.signal ? (float) a.width / 100.0f : 0.01f), true);
+        g.setColour (red);
+        g.strokePath (arc, juce::PathStrokeType (4.0f));
 
         r = frame (5, "PHASE CORRELATION");
         const auto corrColour = a.corr > 0.5 ? green : a.corr >= 0.0 ? amber : red;
@@ -222,6 +242,41 @@ public:
         const bool on = processor.monitor != 0;
         text (on ? "SALIDA ALTERADA" : a.signal ? "Mono: " + juce::String (a.monoLoss, 1) + " dB" : "N/A",
               r.removeFromBottom (16.0f), 10.0f, on || a.monoLoss < -3.0 ? amber : green);
+        tips (g);
+    }
+
+    // Consejo dentro del panel, solo cuando hay algo que corregir
+    void tips (juce::Graphics& g)
+    {
+        auto& m = processor.meters;
+        const auto& a = scope.last;
+        const float tp = m.truePeak, in = m.integrated;
+        auto tip = [&] (int i, const juce::String& s)
+        {
+            auto r = box[i].reduced (8.0f).removeFromBottom (28.0f);
+            g.setColour (juce::Colour (0xee2a1a00));
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (juce::Colour (0xffffc21a));
+            g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
+            g.drawFittedText (s, r.toNearestInt().reduced (4, 0), juce::Justification::centred, 2);
+        };
+        if (tp > -1.0f) tip (0, "Pico alto: limitador True Peak, techo -1 dB");
+        if (m.clips > 0) tip (2, "Clipping: baja ganancia antes del limitador");
+        if (tp > -1.0f) tip (8, "Baja " + juce::String (tp + 1.0f, 1) + " dB");
+        if (tp > Meters::none && in > Meters::none && tp - in < 8.0f) tip (6, "Muy comprimido: afloja el limitador");
+        if (a.stereo && a.corr < 0.3) tip (5, "Fase: reduce ensanchadores");
+        if (a.signal && a.width > 45.0) tip (4, "Muy ancho: prueba en mono");
+        if (a.signal && a.monoLoss < -3.0) tip (11, "Grave en mono");
+        if (a.signal)
+        {
+            const double octaves[] = { 1.585, 2.059, 1, 2, 1, 0.585, 1.737 };
+            const char* names[] = { "20-60", "60-250", "250-500", "500-2k", "2k-4k", "4k-6k", "6k-20k" };
+            double density[7], mean = 0, most = 6.0;
+            int worst = -1;
+            for (size_t i = 0; i < 7; ++i) { density[i] = a.bands[i] - 10 * std::log10 (octaves[i]); mean += density[i] / 7; }
+            for (int i = 0; i < 7; ++i) if (density[i] - mean > most) { most = density[i] - mean; worst = i; }
+            if (worst >= 0) tip (7, juce::String (names[worst]) + " Hz destaca: prueba -1 a -3 dB");
+        }
     }
 
 private:

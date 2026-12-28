@@ -15,6 +15,7 @@ struct Meters
     std::atomic<float> momentary { none }, shortTerm { none }, integrated { none }, lra { none },
                        truePeak { none }, samplePeak { none }, rms { none }, avgRms { none };
     std::atomic<int> clips { 0 };
+    std::atomic<int> partReset { 0 };  // 1 sonoridad, 2 picos, 4 DR
     std::atomic<bool> resetRequest { false };
     std::array<std::atomic<float>, fftSize> ring {}, ringL {}, ringR {};
     std::atomic<float> dr { none };
@@ -60,6 +61,16 @@ struct Meters
     void process (const float* const* in, int channels, int samples)
     {
         if (resetRequest.exchange (false)) reset();
+        if (const int k = partReset.exchange (0))
+        {
+            if (k & 1)
+            {
+                iCount = {}; iSum = {}; sCount = {}; sSum = {}; kBlocks = {}; rBlocks = {}; blocks = 0; totalR = 0; totalN = 0;
+                for (auto* a : { &momentary, &shortTerm, &integrated, &lra, &rms, &avgRms }) a->store (none);
+            }
+            if (k & 2) { peak = tp = 0.0f; clips = 0; }
+            if (k & 4) { drCount = {}; drPow = {}; drSum = 0; drN = 0; drPeak = first = second = 0; dr = none; }
+        }
         channels = std::min (channels, 2);
         if (channels < 1 || blockLen < 1) return;
         int w = ringPos.load();

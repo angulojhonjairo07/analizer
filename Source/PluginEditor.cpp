@@ -182,6 +182,15 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     text ("Mide • Analiza • Mezcla • Mejora", { w - 290.0f, 20.0f, 280.0f, 30.0f }, 15.0f, juce::Colours::silver, bi, juce::Justification::centredRight);
 
     g.setColour (red);
+    g.setColour (juce::Colour (0xff77777f));
+    g.drawRoundedRectangle (1.5f, 1.5f, w - 3.0f, h - 3.0f, 8.0f, 2.0f);
+    g.setColour (red.withAlpha (0.6f));
+    g.drawRoundedRectangle (4.0f, 4.0f, w - 8.0f, h - 8.0f, 6.0f, 1.0f);
+    g.setColour (juce::Colours::silver);
+    for (float x : { 8.0f, w - 14.0f })
+        for (float y : { 8.0f, h - 14.0f })
+            g.fillEllipse (x, y, 6.0f, 6.0f);
+    g.setColour (red);
     g.fillRect (8.0f, 70.0f, w - 16.0f, 2.0f);
     g.fillRect (8.0f, h - 53.0f, w - 16.0f, 1.0f);
     text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);

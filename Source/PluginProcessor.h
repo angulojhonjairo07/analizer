@@ -7,7 +7,9 @@ class AnalyzerProcessor : public juce::AudioProcessor
 public:
     AnalyzerProcessor();
 
-    void prepareToPlay (double sr, int block) override { meters.prepare (sr); transport.prepareToPlay (block, sr); }
+    void prepareToPlay (double sr, int block) override { meters.prepare (sr);
+        if (refRate > 0 && refRate != sr) { useRef = false; ref.setSize (0, 0); refSpec.clear(); refRate = 0; }
+        transport.prepareToPlay (block, sr); }
     void releaseResources() override { transport.releaseResources(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     // Paso directo: el buffer no se toca, latencia cero.
@@ -21,9 +23,24 @@ public:
         if (meters.resetRequest) markCount = 0;
         markPeaks (b);
         meters.process (b.getArrayOfReadPointers(), getTotalNumInputChannels(), b.getNumSamples());
+        if (useRef && ! isNonRealtime())  // B: suena la referencia; se sigue midiendo la mezcla
+        {
+            const juce::SpinLock::ScopedTryLockType lock (refLock);
+            if (lock.isLocked() && ref.getNumSamples() > 0)
+            {
+                const float gain = refGain;
+                for (int i = 0; i < b.getNumSamples(); ++i)
+                {
+                    for (int c = 0; c < b.getNumChannels(); ++c)
+                        b.setSample (c, i, gain * ref.getSample (juce::jmin (c, ref.getNumChannels() - 1), refPos));
+                    if (++refPos >= ref.getNumSamples()) refPos = 0;
+                }
+                return;
+            }
+        }
         // Escucha: se mide antes, la medicion no cambia
         const int how = monitor;  // 0 estereo, 1 mono, 2 L, 3 R, 4 mid, 5 side, 6 invertir R
-        if (how != 0 && b.getNumChannels() > 1)
+        if (how != 0 && ! isNonRealtime() && b.getNumChannels() > 1)
         {
             auto* l = b.getWritePointer (0);
             auto* r = b.getWritePointer (1);
@@ -53,6 +70,16 @@ public:
 
     Meters meters;
     std::atomic<int> monitor { 0 };
+    bool loadReference (const juce::File&);
+    juce::AudioBuffer<float> ref;
+    juce::SpinLock refLock;
+    int refPos = 0;
+    double refRate = 0;
+    std::atomic<bool> useRef { false };
+    std::atomic<float> refGain { 1.0f };
+    float refLufs = Meters::none, refPeak = 0.0f;
+    std::vector<std::complex<float>> refSpec;  // solo hilo de interfaz
+
     int specMode = 1, specTilt = 2, target = 0;
     std::array<std::atomic<float>, 32> marks {};
     std::atomic<int> markCount { 0 };

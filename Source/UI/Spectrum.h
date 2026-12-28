@@ -65,8 +65,23 @@ public:
             shown[i] = juce::jmax (now[i], shown[i] - 1.5f);  // caida 30 dB/s
             peaks[i] = juce::jmax (peaks[i], shown[i]);
         }
+        other.clear();
+        if (! processor.refSpec.empty())
+        {
+            const float mix = m.integrated;
+            const double offset = mix <= Meters::none || processor.refLufs <= Meters::none ? 0.0 : mix - processor.refLufs;
+            for (double f : freq)
+            {
+                const double half = std::pow (2.0, step / 2);
+                double p = bandPower (processor.refSpec, f / half, f * half, binHz) * 4.0 / (N * sw2);
+                if (choice == 4) p = std::norm (processor.refSpec[(size_t) juce::jlimit (1, N / 2 - 1, (int) (f / binHz + 0.5))]) * 16.0 / ((double) N * N);
+                other.push_back ((float) (p > 1e-12 ? 10.0 * std::log10 (p) + slope * std::log2 (f / 1000.0) + offset : -90.0));
+            }
+        }
         repaint();
     }
+
+    void mouseDoubleClick (const juce::MouseEvent&) override { shown.clear(); peaks.clear(); freeze.setToggleState (false, juce::dontSendNotification); update(); }
 
     void paint (juce::Graphics& g) override
     {
@@ -79,8 +94,8 @@ public:
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
         g.drawText ("SPECTRUM (dB)", 10, 4, 120, 20, juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (10.0f));
-        auto yOf = [&] (float d) { return area.getY() - area.getHeight() * d / 90.0f; };
-        for (int d = 0; d >= -90; d -= 15)
+        auto yOf = [&] (float d) { return area.getY() - area.getHeight() * juce::jlimit (-45.0f, 0.0f, d) / 45.0f; };
+        for (int d = 0; d >= -45; d -= 5)
         {
             g.setColour (juce::Colour (0xff2c2c31));
             g.drawHorizontalLine ((int) yOf ((float) d), area.getX(), area.getRight());
@@ -114,6 +129,17 @@ public:
                 g.fillRect (x + 1.0f, yOf (peaks[i]), juce::jmax (1.0f, width - 2.0f), 2.0f);
             }
         }
+        if (other.size() == shown.size())
+        {
+            juce::Path curve;  // blanco: referencia al mismo volumen
+            for (size_t i = 0; i < other.size(); ++i)
+            {
+                const float x = line ? xOf (freq[i]) : area.getX() + width * ((float) i + 0.5f);
+                if (i == 0) curve.startNewSubPath (x, yOf (other[i])); else curve.lineTo (x, yOf (other[i]));
+            }
+            g.setColour (juce::Colours::white);
+            g.strokePath (curve, juce::PathStrokeType (2.0f));
+        }
         if (line)
         {
             g.setColour (juce::Colour (0xffffb020));
@@ -126,6 +152,6 @@ private:
     juce::ComboBox mode, tilt;
     juce::TextButton hold { "PICOS" }, freeze { "CONGELAR" };
     std::vector<std::complex<float>> data = std::vector<std::complex<float>> (Meters::fftSize);
-    std::vector<float> shown, peaks;
+    std::vector<float> shown, peaks, other;
     std::vector<double> freq;
 };

@@ -9,7 +9,9 @@ public:
 
     explicit FileBar (AnalyzerProcessor& p) : juce::Thread ("analisis"), processor (p)
     {
-        for (auto* b : { &open, &play, &stop, &saveA, &saveB, &show, &save }) addAndMakeVisible (b);
+        for (auto* b : { &open, &play, &stop, &saveA, &saveB, &show, &save, &load, &ab }) addAndMakeVisible (b);
+        load.onClick = [this] { chooseReference(); };
+        ab.onClick = [this] { processor.useRef = ! processor.useRef && processor.refRate > 0; match(); };
         addAndMakeVisible (status);
         view.setMultiLine (true);
         view.setReadOnly (true);
@@ -29,17 +31,45 @@ public:
         save.onClick = [this] { exportReport(); };
         startTimerHz (5);
     }
-    ~FileBar() override { stopThread (4000); }
+    ~FileBar() override { processor.useRef = false; stopThread (4000); }
 
     void resized() override
     {
         auto r = getLocalBounds();
-        for (auto* btn : { &open, &play, &stop, &saveA, &saveB, &show, &save })
-            btn->setBounds (r.removeFromLeft (92).reduced (2, 0));
+        for (auto* btn : { &open, &play, &stop, &saveA, &saveB, &show, &save, &load, &ab })
+            btn->setBounds (r.removeFromLeft (80).reduced (2, 0));
         status.setBounds (r);
     }
 
 private:
+    // Iguala el volumen de la referencia al Integrated de tu mezcla, sin recortar
+    void match()
+    {
+        ab.setButtonText (processor.useRef ? "B: REF" : "A: MEZCLA");
+        ab.setToggleState (processor.useRef, juce::dontSendNotification);
+        const float mix = processor.meters.integrated, other = processor.refLufs;
+        if (processor.refRate <= 0) return;
+        float db = mix <= Meters::none || other <= Meters::none ? 0.0f : mix - other;
+        db = juce::jmin (db, -juce::Decibels::gainToDecibels (processor.refPeak, -100.0f));
+        processor.refGain = juce::Decibels::decibelsToGain (db);
+        if (processor.useRef)
+            status.setText ("Ref " + juce::String (db, 1) + " dB", juce::dontSendNotification);
+    }
+
+    void chooseReference()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Cargar referencia", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+            [this] (const juce::FileChooser& fc)
+            {
+                const auto f = fc.getResult();
+                if (f == juce::File()) return;
+                const bool ok = processor.loadReference (f);
+                status.setText (ok ? "Ref: " + juce::String (processor.refLufs, 1) + " LUFS" : juce::String ("No se pudo cargar"),
+                                juce::dontSendNotification);
+            });
+    }
+
     Report current()
     {
         if (ready && ! processor.fileName.isEmpty()) return result;
@@ -88,6 +118,7 @@ private:
 
     void timerCallback() override
     {
+        match();
         if (busy && ready) { busy = false; status.setText ("Listo: " + file.getFileName(), juce::dontSendNotification); }
     }
 
@@ -110,7 +141,7 @@ private:
 
     AnalyzerProcessor& processor;
     juce::TextButton open { "ABRIR" }, play { "PLAY/PAUSA" }, stop { "STOP" }, saveA { "GUARDAR A" },
-                     saveB { "GUARDAR B" }, show { "VER" }, save { "EXPORTAR" };
+                     saveB { "GUARDAR B" }, show { "VER" }, save { "EXPORTAR" }, load { "CARGAR REF" }, ab { "A: MEZCLA" };
     juce::Label status;
     juce::File file;
     Report result, a, b;
