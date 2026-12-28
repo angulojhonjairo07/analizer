@@ -100,8 +100,8 @@ public:
         auto frame = [&] (int i, const char* title)
         {
             auto r = box[i].reduced (3.0f);
-            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff1b1b1f), r.getX(), r.getY(),
-                                                     juce::Colour (0xff050506), r.getX(), r.getBottom(), false));
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xdd1b1b1f), r.getX(), r.getY(),
+                                                     juce::Colour (0xdd050506), r.getX(), r.getBottom(), false));
             g.fillRoundedRectangle (r, 9.0f);
             g.setColour (juce::Colour (0xff8a8a92));
             g.drawRoundedRectangle (r, 9.0f, 1.5f);
@@ -157,6 +157,24 @@ public:
         row (r, "PLR", val (diff (tp, in)) + " dB", juce::Colours::white);
 
         r = frame (2, "LEVEL METER");
+        {
+            auto low = r.removeFromBottom (r.getHeight() * 0.52f).withTrimmedTop (6.0f);
+            const char* four[] = { "BAJOS", "MEDIOS", "M.ALTOS", "BRILLO" };
+            double mean = 0;
+            for (double v : a.band4) mean += v / 4.0;
+            const float bw4 = low.getWidth() / 4.0f;
+            for (size_t i = 0; i < 4; ++i)
+            {
+                auto col = low.removeFromLeft (bw4).reduced (2.0f, 0.0f);
+                const bool much = a.signal && a.band4[i] - mean > 8.0;
+                text (four[i], col.removeFromBottom (12.0f), 9.0f, much ? amber : juce::Colours::silver);
+                text (much ? "MUCHO" : "", col.removeFromTop (11.0f), 9.0f, amber);
+                // caida suave para que suba y baje
+                const float now = a.signal ? juce::jlimit (0.0f, 1.0f, (float) (a.band4[i] - 26.0) / 45.0f) : 0.0f;
+                fall[i] = juce::jmax (now, fall[i] - 0.04f);
+                led (col.reduced (bw4 * 0.12f, 0.0f), fall[i] * 36.0f - 36.0f, true);
+            }
+        }
         const char* ch[] = { "L", "R", "M", "S" };
         const float cw = r.getWidth() / 4.0f;
         for (size_t i = 0; i < 4; ++i)
@@ -201,6 +219,30 @@ public:
         g.strokePath (arc, juce::PathStrokeType (4.0f));
 
         r = frame (5, "PHASE CORRELATION");
+        {
+            auto side4 = r.removeFromRight (r.getWidth() * 0.55f).withTrimmedLeft (8.0f);
+            const char* four[] = { "BAJOS", "MEDIOS", "M.ALTOS", "BRILLO" };
+            const float rh4 = side4.getHeight() / 4.0f;
+            for (size_t i = 0; i < 4; ++i)
+            {
+                auto line = side4.removeFromTop (rh4).reduced (0.0f, 1.0f);
+                const double v = a.corr4[i];
+                const auto col = ! a.has4[i] ? juce::Colours::grey : v > 0.5 ? green : v >= 0.0 ? amber : red;
+                text (four[i], line.removeFromLeft (48.0f), 9.0f, col, juce::Justification::centredLeft);
+                text (a.has4[i] ? juce::String (v, 2) : "N/A", line.removeFromRight (32.0f), 10.0f, col, juce::Justification::centredRight);
+                auto track = line.reduced (3.0f, line.getHeight() * 0.2f);
+                g.setColour (juce::Colour (0xff2a2a30));
+                g.fillRect (track);
+                if (a.has4[i])
+                {
+                    const float mid = track.getCentreX(), end = mid + (float) v * track.getWidth() * 0.5f;
+                    g.setColour (col);
+                    g.fillRect (juce::jmin (mid, end), track.getY(), std::abs (end - mid), track.getHeight());
+                }
+                g.setColour (juce::Colours::white);
+                g.fillRect (track.getCentreX(), track.getY(), 1.0f, track.getHeight());
+            }
+        }
         const auto corrColour = a.corr > 0.5 ? green : a.corr >= 0.0 ? amber : red;
         text (a.stereo ? juce::String (a.corr, 2) : "N/A", r.removeFromRight (r.getWidth() * 0.3f), 20.0f, corrColour);
         g.setColour (juce::Colour (0xff55555c));
@@ -298,6 +340,6 @@ private:
     Scope& scope;
     R box[12];
     std::array<std::pair<float, float>, 300> wave {};
-    std::array<float, 4> level {};
+    std::array<float, 4> level {}, fall {};
     int pos = 0;
 };
