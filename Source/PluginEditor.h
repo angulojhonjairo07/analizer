@@ -6,6 +6,8 @@
 #include "UI/FileBar.h"
 #include "UI/Look.h"
 #include "UI/Dashboard.h"
+#include "UI/History.h"
+#include "UI/Help.h"
 
 class AnalyzerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -27,5 +29,8 @@ private:
     Scope scope;
     FileBar fileBar;
     Dashboard dash;
+    History history;
+    Help help;
+    int helpCount = 0;
     juce::TextButton resetButton { "REINICIAR" };
 };

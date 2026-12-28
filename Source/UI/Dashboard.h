@@ -6,16 +6,16 @@ class Dashboard : public juce::Component
 {
 public:
     using R = juce::Rectangle<float>;
-    juce::TextButton mono { "MONO" };
+    juce::ComboBox mono;
 
     Dashboard (AnalyzerProcessor& p, Scope& s) : processor (p), scope (s)
     {
         addAndMakeVisible (mono);
-        mono.setClickingTogglesState (true);
-        mono.setToggleState (p.monoMonitor, juce::dontSendNotification);
-        mono.onClick = [this] { processor.monoMonitor = mono.getToggleState(); };
+        mono.addItemList ({ "Estereo", "Mono", "Solo L", "Solo R", "Mid", "Side", "Invertir R" }, 1);
+        mono.setSelectedId (p.monitor + 1, juce::dontSendNotification);
+        mono.onChange = [this] { processor.monitor = mono.getSelectedId() - 1; };
     }
-    ~Dashboard() override { processor.monoMonitor = false; }  // nunca queda activo oculto
+    ~Dashboard() override { processor.monitor = 0; }  // nunca queda activo oculto
 
     juce::Rectangle<int> spectrumArea() const { return box[1].reduced (5.0f).toNearestInt(); }
 
@@ -219,8 +219,8 @@ public:
         text (tp <= Meters::none ? "SIN SENAL" : bad ? "REVISAR PICOS" : "PICOS OK", r, 13.0f, bad ? amber : green);
 
         r = frame (11, "MONO CHECK");
-        const bool on = processor.monoMonitor;
-        text (on ? "ESCUCHA MONO ACTIVA" : a.signal ? "Mono: " + juce::String (a.monoLoss, 1) + " dB" : "N/A",
+        const bool on = processor.monitor != 0;
+        text (on ? "SALIDA ALTERADA" : a.signal ? "Mono: " + juce::String (a.monoLoss, 1) + " dB" : "N/A",
               r.removeFromBottom (16.0f), 10.0f, on || a.monoLoss < -3.0 ? amber : green);
     }
 

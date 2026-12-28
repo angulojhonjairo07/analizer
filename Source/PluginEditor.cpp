@@ -1,7 +1,9 @@
 #include "PluginEditor.h"
 
-AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p.meters, p), scope (p.meters), fileBar (p), dash (p, scope)
+AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p), scope (p.meters), fileBar (p), dash (p, scope), history (p.meters), help (p, scope)
 {
+    addChildComponent (help);
+    addChildComponent (history);
     setLookAndFeel (&look);
     addChildComponent (dash);
     addAndMakeVisible (fileBar);
@@ -12,7 +14,7 @@ AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p)
     resetButton.onClick = [this] { processor.meters.resetRequest = true; };
     int i = 0;
     for (auto* name : { "ANALYZER", "SPECTRUM", "LOUDNESS", "METERS", "STEREO",
-                        "CORRELATION", "DYNAMICS", "QUALITY", "SETTINGS" })
+                        "CORRELATION", "DYNAMICS", "QUALITY", "SETTINGS", "AYUDA" })
     {
         auto* b = tabs.add (new juce::TextButton (name));
         b->setColour (juce::TextButton::buttonColourId, juce::Colour (0xff141416));
@@ -77,7 +79,9 @@ void AnalyzerEditor::timerCallback()
     const double sr = processor.getSampleRate();
     set (7, { "Sample Rate|" + (sr > 0 ? juce::String ((int) sr) + " Hz" : juce::String()),
               "Canales|" + juce::String (processor.getTotalNumInputChannels()), "Bit Depth" });
-    if (spectrum.isVisible()) spectrum.repaint();
+    if (spectrum.isVisible()) spectrum.update();
+    history.tick();
+    if (help.isVisible() && ++helpCount % 20 == 0) help.update();
     if (dash.isVisible()) dash.tick (sr);
 }
 
@@ -93,6 +97,8 @@ void AnalyzerEditor::resized()
         tabs[i]->setBounds (bar.removeFromLeft (bar.getWidth() / (tabs.size() - i)).reduced (2));
     area.removeFromBottom (46);
     dash.setVisible (false);
+    history.setVisible (false);
+    help.setVisible (false);
 
     for (auto* p : panels) p->setVisible (false);
     fileBar.setBounds (8, getHeight() - 32, getWidth() - 132, 24);
@@ -120,8 +126,20 @@ void AnalyzerEditor::resized()
     else
     {
         // pestana -> panel
-        const int map[] = { 0, 1, 0, 2, 3, 4, 5, 6, 8 };
+        const int map[] = { 0, 1, 0, 2, 3, 4, 5, 6, 8, 8 };
+        if (processor.tab == 2)
+        {
+            history.setBounds (area.removeFromBottom (area.getHeight() / 2));
+            history.setVisible (true);
+        }
         place (map[processor.tab], area);
+        if (processor.tab == 9)
+        {
+            panels[8]->setVisible (false);
+            help.setBounds (area);
+            help.setVisible (true);
+            help.update();
+        }
     }
 }
 

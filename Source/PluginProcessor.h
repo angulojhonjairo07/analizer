@@ -18,12 +18,21 @@ public:
             juce::AudioSourceChannelInfo info (b);
             transport.getNextAudioBlock (info);
         }
+        if (meters.resetRequest) markCount = 0;
+        markPeaks (b);
         meters.process (b.getArrayOfReadPointers(), getTotalNumInputChannels(), b.getNumSamples());
-        if (monoMonitor && b.getNumChannels() > 1)  // solo escucha; se mide antes
+        // Escucha: se mide antes, la medicion no cambia
+        const int how = monitor;  // 0 estereo, 1 mono, 2 L, 3 R, 4 mid, 5 side, 6 invertir R
+        if (how != 0 && b.getNumChannels() > 1)
         {
-            b.addFrom (0, 0, b, 1, 0, b.getNumSamples());
-            b.applyGain (0, 0, b.getNumSamples(), 0.5f);
-            b.copyFrom (1, 0, b, 0, 0, b.getNumSamples());
+            auto* l = b.getWritePointer (0);
+            auto* r = b.getWritePointer (1);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+            {
+                const float x = l[i], y = r[i], m = 0.5f * (x + y), sd = 0.5f * (x - y);
+                l[i] = how == 1 || how == 4 ? m : how == 2 ? x : how == 3 ? y : how == 5 ? sd : x;
+                r[i] = how == 6 ? -y : how == 5 ? sd : l[i];
+            }
         }
     }
     using juce::AudioProcessor::processBlock;
@@ -43,7 +52,26 @@ public:
     void setStateInformation (const void*, int) override;
 
     Meters meters;
-    std::atomic<bool> monoMonitor { false };
+    std::atomic<int> monitor { 0 };
+    int specMode = 1, specTilt = 2, target = 0;
+    std::array<std::atomic<float>, 32> marks {};
+    std::atomic<int> markCount { 0 };
+    void markPeaks (const juce::AudioBuffer<float>& b)
+    {
+        const int n = markCount;
+        if (n >= 32 || b.getMagnitude (0, b.getNumSamples()) < 0.891f) return;
+        double now = -1.0;
+        if (transport.isPlaying()) now = transport.getCurrentPosition();
+        else if (auto* head = getPlayHead())
+            if (auto pos = head->getPosition())
+                if (pos->getIsPlaying())
+                    if (auto t = pos->getTimeInSeconds()) now = *t;
+        if (now < 0) return;
+        for (int i = 0; i < n; ++i)
+            if (std::abs (marks[(size_t) i] - (float) now) < 2.0f) return;
+        marks[(size_t) n] = (float) now;
+        markCount = n + 1;
+    }
     juce::AudioFormatManager formats;
     juce::TimeSliceThread reader { "lectura" };
     std::unique_ptr<juce::AudioFormatReaderSource> source;

@@ -1,63 +1,131 @@
 #pragma once
-#include <juce_audio_utils/juce_audio_utils.h>
-#include "../DSP/Meters.h"
+#include "../PluginProcessor.h"
+#include "../DSP/Bands.h"
 
-struct Spectrum : public juce::Component
+class Spectrum : public juce::Component
 {
-    Spectrum (Meters& m, const juce::AudioProcessor& p) : meters (m), processor (p) {}
+public:
+    explicit Spectrum (AnalyzerProcessor& p) : processor (p)
+    {
+        mode.addItemList ({ "1/1 octava", "1/3 octava", "1/6 octava", "1/12 octava", "Linea FFT" }, 1);
+        tilt.addItemList ({ "Sin inclinar", "1.5 dB/oct", "3 dB/oct", "4.5 dB/oct" }, 1);
+        mode.setSelectedId (p.specMode + 1, juce::dontSendNotification);
+        tilt.setSelectedId (p.specTilt + 1, juce::dontSendNotification);
+        mode.onChange = [this] { processor.specMode = mode.getSelectedId() - 1; shown.clear(); update(); };
+        tilt.onChange = [this] { processor.specTilt = tilt.getSelectedId() - 1; shown.clear(); update(); };
+        hold.onClick = [this] { peaks = shown; repaint(); };
+        for (juce::Component* c : { (juce::Component*) &mode, (juce::Component*) &tilt, (juce::Component*) &hold, (juce::Component*) &freeze })
+            addAndMakeVisible (c);
+        hold.setClickingTogglesState (true);
+        freeze.setClickingTogglesState (true);
+    }
+
+    void resized() override
+    {
+        auto top = getLocalBounds().removeFromTop (26).reduced (4, 2);
+        freeze.setBounds (top.removeFromRight (70));
+        hold.setBounds (top.removeFromRight (60));
+        tilt.setBounds (top.removeFromRight (110).reduced (2, 0));
+        mode.setBounds (top.removeFromRight (110).reduced (2, 0));
+    }
+
+    void update()
+    {
+        const double sr = processor.getSampleRate();
+        if (sr <= 0 || freeze.getToggleState()) return;
+        auto& m = processor.meters;
+        const int N = Meters::fftSize, start = m.ringPos.load();
+        double sw2 = 0;
+        for (int i = 0; i < N; ++i)
+        {
+            const float w = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) N);
+            sw2 += w * w;
+            data[(size_t) i] = { m.ring[(size_t) ((start + i) % N)].load() * w, 0.0f };
+        }
+        Meters::fft (data);
+
+        const int choice = juce::jlimit (0, 4, processor.specMode);
+        const int perOctave[] = { 1, 3, 6, 12, 24 };
+        const double step = 1.0 / perOctave[choice], binHz = sr / N;
+        const double slope = 1.5 * processor.specTilt;
+        freq.clear();
+        std::vector<float> now;
+        for (double f = choice == 0 ? 31.25 : 20.0; f <= 20000.0 && f < sr * 0.45; f *= std::pow (2.0, step))
+        {
+            const double half = std::pow (2.0, step / 2);
+            double power = bandPower (data, f / half, f * half, binHz) * 4.0 / (N * sw2);
+            if (choice == 4) power = std::norm (data[(size_t) juce::jlimit (1, N / 2 - 1, (int) (f / binHz + 0.5))]) * 16.0 / ((double) N * N);
+            const double db = power > 1e-12 ? 10.0 * std::log10 (power) + slope * std::log2 (f / 1000.0) : -90.0;
+            freq.push_back (f);
+            now.push_back ((float) juce::jlimit (-90.0, 0.0, db));
+        }
+        if (shown.size() != now.size()) { shown = now; peaks = now; }
+        for (size_t i = 0; i < now.size(); ++i)
+        {
+            shown[i] = juce::jmax (now[i], shown[i] - 1.5f);  // caida 30 dB/s
+            peaks[i] = juce::jmax (peaks[i], shown[i]);
+        }
+        repaint();
+    }
 
     void paint (juce::Graphics& g) override
     {
         g.fillAll (juce::Colour (0xff0c0c0e));
-        const auto area = getLocalBounds().toFloat().reduced (10.0f, 22.0f);
-        const double sr = processor.getSampleRate();
+        auto area = getLocalBounds().toFloat().reduced (8.0f, 6.0f);
+        area.removeFromTop (24.0f);
+        area.removeFromBottom (14.0f);
+        area.removeFromLeft (26.0f);
         g.setColour (juce::Colours::white);
-        g.drawText ("SPECTRUM  FFT 8192 Hann (dBFS)", getLocalBounds().removeFromTop (20).reduced (8, 0),
-                    juce::Justification::centredLeft);
-        if (sr <= 0) return;
-        auto xOf = [&] (double f) { return area.getX() + area.getWidth() * (float) (std::log10 (f / 20.0) / 3.0); };
-        auto yOf = [&] (double d) { return area.getY() + area.getHeight() * (float) (-d / 90.0); };
-        g.setFont (juce::FontOptions (11.0f));
-        for (int f : { 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000 })
+        g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
+        g.drawText ("SPECTRUM (dB)", 10, 4, 120, 20, juce::Justification::centredLeft);
+        g.setFont (juce::FontOptions (10.0f));
+        auto yOf = [&] (float d) { return area.getY() - area.getHeight() * d / 90.0f; };
+        for (int d = 0; d >= -90; d -= 15)
         {
-            g.setColour (juce::Colour (0xff333338));
-            g.drawVerticalLine ((int) xOf (f), area.getY(), area.getBottom());
+            g.setColour (juce::Colour (0xff2c2c31));
+            g.drawHorizontalLine ((int) yOf ((float) d), area.getX(), area.getRight());
             g.setColour (juce::Colours::grey);
-            g.drawText (juce::String (f), (int) xOf (f) - 20, (int) area.getBottom() + 4, 40, 14, juce::Justification::centred);
+            g.drawText (juce::String (d), 4, (int) yOf ((float) d) - 6, 26, 12, juce::Justification::centredLeft);
         }
-        for (int d = 0; d >= -90; d -= 18)
-            g.drawText (juce::String (d), (int) area.getX(), (int) yOf (d) - 6, 30, 12, juce::Justification::left);
+        if (shown.empty()) return;
+        auto xOf = [&] (double f) { return area.getX() + area.getWidth() * (float) (std::log10 (f / 20.0) / 3.0); };
+        for (int f : { 31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 })
+            g.drawText (f < 1000 ? juce::String (f) : juce::String (f / 1000) + "k",
+                        (int) xOf (f) - 18, (int) area.getBottom() + 2, 36, 12, juce::Justification::centred);
 
-        const int N = Meters::fftSize, start = meters.ringPos.load();
-        for (int i = 0; i < N; ++i)
-        {
-            const float hann = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) N);
-            data[(size_t) i] = { meters.ring[(size_t) ((start + i) % N)].load() * hann, 0.0f };
-        }
-        Meters::fft (data);
+        const juce::ColourGradient fill (juce::Colour (0xffffb020), 0.0f, area.getY(), juce::Colour (0xffb00010), 0.0f, area.getBottom(), false);
+        const bool line = processor.specMode == 4;
+        const float width = area.getWidth() / (float) shown.size();
         juce::Path path;
-        for (float x = area.getX(); x <= area.getRight(); x += 2.0f)
+        for (size_t i = 0; i < shown.size(); ++i)
         {
-            const double t = (x - area.getX()) / area.getWidth();
-            const int lo = juce::jlimit (1, N / 2 - 1, (int) (20.0 * std::pow (1000.0, t) * N / sr));
-            const int hi = juce::jlimit (lo, N / 2 - 1, (int) (20.0 * std::pow (1000.0, t + 2.0 / area.getWidth()) * N / sr));
-            float mag = 0.0f;
-            for (int b = lo; b <= hi; ++b) mag = std::max (mag, std::abs (data[(size_t) b]));
-            const float y = yOf (juce::jlimit (-90.0, 0.0, (double) juce::Decibels::gainToDecibels (mag * 4.0f / (float) N, -90.0f)));
-            if (x <= area.getX()) path.startNewSubPath (x, y); else path.lineTo (x, y);
+            // barras del mismo ancho, repartidas en todo el panel
+            const float x = line ? xOf (freq[i]) : area.getX() + width * (float) i;
+            if (line)
+            {
+                if (i == 0) path.startNewSubPath (x, yOf (shown[i])); else path.lineTo (x, yOf (shown[i]));
+                continue;
+            }
+            g.setGradientFill (fill);
+            g.fillRect (x + 1.0f, yOf (shown[i]), juce::jmax (1.0f, width - 2.0f), area.getBottom() - yOf (shown[i]));
+            if (hold.getToggleState())
+            {
+                g.setColour (juce::Colours::white);
+                g.fillRect (x + 1.0f, yOf (peaks[i]), juce::jmax (1.0f, width - 2.0f), 2.0f);
+            }
         }
-        auto fill = path;
-        fill.lineTo (area.getRight(), area.getBottom());
-        fill.lineTo (area.getX(), area.getBottom());
-        fill.closeSubPath();
-        g.setGradientFill (juce::ColourGradient (juce::Colour (0xeeff3a12), 0.0f, area.getY(),
-                                                 juce::Colour (0x44800008), 0.0f, area.getBottom(), false));
-        g.fillPath (fill);
-        g.setColour (juce::Colour (0xffffb020));
-        g.strokePath (path, juce::PathStrokeType (1.5f));
+        if (line)
+        {
+            g.setColour (juce::Colour (0xffffb020));
+            g.strokePath (path, juce::PathStrokeType (1.5f));
+        }
     }
 
-    Meters& meters;
-    const juce::AudioProcessor& processor;
+private:
+    AnalyzerProcessor& processor;
+    juce::ComboBox mode, tilt;
+    juce::TextButton hold { "PICOS" }, freeze { "CONGELAR" };
     std::vector<std::complex<float>> data = std::vector<std::complex<float>> (Meters::fftSize);
+    std::vector<float> shown, peaks;
+    std::vector<double> freq;
 };
