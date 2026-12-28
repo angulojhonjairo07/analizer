@@ -42,7 +42,7 @@ struct Settings : public juce::Component
                       : juce::String ("PUNTOS A/B: carga primero una referencia"), 132, 16.0f, white);
         line ("Tamano de ventana: arrastra la esquina. Se guarda al cerrar.", 215, 14.0f, grey);
         line ("ACERCA DE", 265, 18.0f, juce::Colour (0xffff2a2a));
-        line ("DJ JHOON AUDIO ANALYZER PRO  -  version 1.4", 292, 15.0f, white);
+        line ("DJ JHOON AUDIO ANALYZER PRO  -  version 1.6", 292, 15.0f, white);
         line ("Creado por DJ JHOON  |  BERMAN RECORD  |  Uso personal", 316, 14.0f, grey);
         line ("Mide - Analiza - Mezcla - Mejora", 340, 14.0f, grey);
     }

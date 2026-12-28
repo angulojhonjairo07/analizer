@@ -75,17 +75,16 @@ public:
     void tick (double sr)
     {
         auto& m = processor.meters;
-        const int N = Meters::fftSize, n = juce::jlimit (1, N, (int) (sr / 20.0)), end = m.ringPos.load();
-        float l = 0, r = 0, md = 0, sd = 0;
-        for (int i = N - n; i < N; ++i)
+        juce::ignoreUnused (sr);
+        const float k = processor.smoothing();
+        float got[4];
+        for (size_t i = 0; i < 4; ++i)  // sube al instante; la velocidad solo cambia la caida
         {
-            const float a = m.ringL[(size_t) ((end + i) % N)].load(), b = m.ringR[(size_t) ((end + i) % N)].load();
-            l = juce::jmax (l, std::abs (a)); r = juce::jmax (r, std::abs (b));
-            md = juce::jmax (md, std::abs (a + b) * 0.5f); sd = juce::jmax (sd, std::abs (a - b) * 0.5f);
+            got[i] = m.burst[i].exchange (0.0f);
+            level[i] = got[i] > level[i] ? got[i] : level[i] + k * (got[i] - level[i]);
+            if (got[i] >= held[i] || ++age[i] > 40) { held[i] = got[i]; age[i] = 0; }  // retiene 2 s
         }
-        const float now4[] = { l, r, md, sd }, k = processor.smoothing();
-        for (size_t i = 0; i < 4; ++i)  // sube al instante, baja segun la velocidad
-            level[i] = now4[i] > level[i] ? now4[i] : level[i] + k * (now4[i] - level[i]);
+        const float l = got[0], r = got[1];
         wave[(size_t) pos] = { l, r };
         pos = (pos + 1) % (int) wave.size();
         repaint();
@@ -225,7 +224,14 @@ public:
         {
             auto col = r.removeFromLeft (cw).reduced (cw * 0.18f, 0.0f);
             text (ch[i], col.removeFromBottom (16.0f), 12.0f, juce::Colours::white);
+            const float peakDb = juce::Decibels::gainToDecibels (held[i], -100.0f);
+            text (peakDb > -99.0f ? juce::String (peakDb, 1) : "-", col.removeFromTop (11.0f).expanded (8.0f, 0.0f), 9.0f, juce::Colours::white);
             led (col, juce::Decibels::gainToDecibels (level[i], -100.0f), true);
+            if (peakDb > -36.0f)
+            {
+                g.setColour (juce::Colours::white);
+                g.fillRect (col.getX(), col.getBottom() - col.getHeight() * juce::jmin (1.0f, (peakDb + 36.0f) / 36.0f), col.getWidth(), 2.0f);
+            }
         }
 
         r = frame (3, "WAVEFORM (ultimos 15 s)");
@@ -316,7 +322,7 @@ public:
         {
             auto col = r.removeFromLeft (bw).reduced (3.0f, 0.0f);
             text (hz[i], col.removeFromBottom (13.0f), 10.0f, juce::Colours::silver);
-            led (col, (float) a.bands[i] / 2.0f, true);  // escala de -72 a 0
+            led (col, (float) scope.eq[i] / 2.0f, true);  // escala de -72 a 0
         }
 
         r = frame (8, "RMS / PEAK");
@@ -384,6 +390,7 @@ private:
     Scope& scope;
     R box[12];
     std::array<std::pair<float, float>, 300> wave {};
-    std::array<float, 4> level {}, fall {};
+    std::array<float, 4> level {}, held {};
+    std::array<int, 4> age {};
     int pos = 0;
 };

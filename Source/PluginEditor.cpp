@@ -170,7 +170,7 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     g.setColour (red);
     g.fillRect (8.0f, 70.0f, w - 16.0f, 2.0f);
     g.fillRect (8.0f, h - 53.0f, w - 16.0f, 1.0f);
-    text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R   v1.4", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);
+    text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R   v1.6", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);
     text ("DJ JHOON", { 14.0f, h - 52.0f, 150.0f, 18.0f }, 14.0f, juce::Colours::silver, bi, juce::Justification::centredLeft);
     text ("BERMAN RECORD", { w - 164.0f, h - 52.0f, 150.0f, 18.0f }, 13.0f, juce::Colours::silver, bi, juce::Justification::centredRight);
 }

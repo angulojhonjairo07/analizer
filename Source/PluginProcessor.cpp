@@ -61,10 +61,10 @@ bool AnalyzerProcessor::loadReference (const juce::File& f)
         for (int i = 0; i < N; ++i)
         {
             const float w = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) N);
-            data[(size_t) i] = { w * 0.5f * (out.getSample (0, start + i) + out.getSample (channels - 1, start + i)), 0.0f };
+            data[(size_t) i] = { w * out.getSample (0, start + i), w * out.getSample (channels - 1, start + i) };
         }
         Meters::fft (data);
-        for (size_t i = 0; i < data.size(); ++i) power[i] += std::norm (data[i]);
+        for (size_t i = 0; i < data.size(); ++i) power[i] += 0.25 * (std::norm (data[i]) + std::norm (data[(data.size() - i) % data.size()]));
     }
     if (windows == 0) return false;
     refSpec.assign ((size_t) N, {});

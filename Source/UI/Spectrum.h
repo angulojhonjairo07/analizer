@@ -21,7 +21,7 @@ public:
         speed.onChange = [this] { processor.speed = speed.getSelectedId() - 1; };
         addAndMakeVisible (cal);
         addAndMakeVisible (speed);
-        hold.onClick = [this] { peaks = shown; repaint(); };
+        hold.onClick = [this] { repaint(); };
         for (juce::Component* c : { (juce::Component*) &mode, (juce::Component*) &tilt, (juce::Component*) &hold, (juce::Component*) &freeze })
             addAndMakeVisible (c);
         hold.setClickingTogglesState (true);
@@ -42,49 +42,40 @@ public:
         const double sr = processor.getSampleRate();
         if (sr <= 0 || freeze.getToggleState()) return;
         auto& m = processor.meters;
-        const int N = Meters::fftSize, start = m.ringPos.load();
-        double sw2 = 0;
-        for (int i = 0; i < N; ++i)
-        {
-            const float w = 0.5f - 0.5f * std::cos (6.2831853f * (float) i / (float) N);
-            sw2 += w * w;
-            data[(size_t) i] = { m.ring[(size_t) ((start + i) % N)].load() * w, 0.0f };
-        }
-        Meters::fft (data);
-
+        const int N = Meters::fftSize, pos = m.ringPos.load();
+        const int fresh = lastPos < 0 ? 0 : juce::jmin ((pos - lastPos + N) % N, N - 2048);
+        lastPos = pos;
         const int choice = juce::jlimit (0, 4, processor.specMode);
         const int perOctave[] = { 1, 3, 6, 12, 24 };
-        const double step = 1.0 / perOctave[choice], binHz = sr / N;
+        const double step = 1.0 / perOctave[choice], half = std::pow (2.0, step / 2);
         const double slope = 1.5 * processor.specTilt;
         freq.clear();
-        std::vector<float> now;
         for (double f = choice == 0 ? 31.25 : 20.0; f <= 20000.0 && f < sr * 0.45; f *= std::pow (2.0, step))
-        {
-            const double half = std::pow (2.0, step / 2);
-            double power = bandPower (data, f / half, f * half, binHz) * 4.0 / (N * sw2);
-            if (choice == 4) power = std::norm (data[(size_t) juce::jlimit (1, N / 2 - 1, (int) (f / binHz + 0.5))]) * 16.0 / ((double) N * N);
-            const double db = power > 1e-12 ? 10.0 * std::log10 (power) + slope * std::log2 (f / 1000.0) + processor.specCal : -90.0;
             freq.push_back (f);
-            now.push_back ((float) juce::jlimit (-90.0, 0.0, db));
-        }
-        if (shown.size() != now.size()) { shown = now; peaks = now; }
-        for (size_t i = 0; i < now.size(); ++i)
+        steady.resize (freq.size());
+        peakBands (m.ringL, m.ringR, pos, fresh, sr, freq, half, data, best, steady);
+        auto shownDb = [&] (double p, double f, double extra)
         {
-            shown[i] += processor.smoothing() * (now[i] - shown[i]);
-            peaks[i] = juce::jmax (peaks[i], shown[i]);
+            const double db = p > 1e-12 ? 10.0 * std::log10 (p) + slope * std::log2 (f / 1000.0) + processor.specCal + extra : -90.0;
+            return (float) juce::jlimit (-90.0, 0.0, db);
+        };
+        if (shown.size() != freq.size())
+        {
+            shown.assign (freq.size(), -90.0f); peaks = shown; average = shown; age.assign (freq.size(), 0);
         }
         other.clear();
-        if (! processor.refSpec.empty())
+        const float mix = m.integrated;
+        const double offset = mix <= Meters::none || processor.refLufs <= Meters::none ? 0.0 : mix - processor.refLufs;
+        for (size_t i = 0; i < freq.size(); ++i)
         {
-            const float mix = m.integrated;
-            const double offset = mix <= Meters::none || processor.refLufs <= Meters::none ? 0.0 : mix - processor.refLufs;
-            for (double f : freq)
-            {
-                const double half = std::pow (2.0, step / 2);
-                double p = bandPower (processor.refSpec, f / half, f * half, binHz) * 4.0 / (N * sw2);
-                if (choice == 4) p = std::norm (processor.refSpec[(size_t) juce::jlimit (1, N / 2 - 1, (int) (f / binHz + 0.5))]) * 16.0 / ((double) N * N);
-                other.push_back ((float) (p > 1e-12 ? 10.0 * std::log10 (p) + slope * std::log2 (f / 1000.0) + offset + processor.specCal : -90.0));
-            }
+            const float now = shownDb (best[i], freq[i], 0.0);
+            // El pico sube al instante; la velocidad solo cambia la caida
+            shown[i] = now > shown[i] ? now : shown[i] + processor.smoothing() * (now - shown[i]);
+            if (now >= peaks[i] || (++age[i] > 40 && ! hold.getToggleState())) { peaks[i] = now; age[i] = 0; }
+            average[i] += 0.02f * (shownDb (steady[i], freq[i], 0.0) - average[i]);
+            if (! processor.refSpec.empty())
+                other.push_back (shownDb (bandPower (processor.refSpec, freq[i] / half, freq[i] * half, sr / N)
+                                          * 4.0 / (N * 0.375 * N), freq[i], offset));
         }
         repaint();
     }
@@ -131,7 +122,6 @@ public:
             }
             g.setGradientFill (fill);
             g.fillRect (x + 1.0f, yOf (shown[i]), juce::jmax (1.0f, width - 2.0f), area.getBottom() - yOf (shown[i]));
-            if (hold.getToggleState())
             {
                 g.setColour (juce::Colours::white);
                 g.fillRect (x + 1.0f, yOf (peaks[i]), juce::jmax (1.0f, width - 2.0f), 2.0f);
@@ -139,6 +129,14 @@ public:
         }
         if (other.size() == shown.size())
         {
+            juce::Path mine;  // cian: promedio de tu mezcla, comparable con la referencia
+            for (size_t i = 0; i < average.size(); ++i)
+            {
+                const float x = line ? xOf (freq[i]) : area.getX() + width * ((float) i + 0.5f);
+                if (i == 0) mine.startNewSubPath (x, yOf (average[i])); else mine.lineTo (x, yOf (average[i]));
+            }
+            g.setColour (juce::Colour (0xff35d6ff));
+            g.strokePath (mine, juce::PathStrokeType (2.0f));
             juce::Path curve;  // blanco: referencia al mismo volumen
             for (size_t i = 0; i < other.size(); ++i)
             {
@@ -160,6 +158,9 @@ private:
     juce::ComboBox mode, tilt, cal, speed;
     juce::TextButton hold { "PICOS" }, freeze { "CONGELAR" };
     std::vector<std::complex<float>> data = std::vector<std::complex<float>> (Meters::fftSize);
-    std::vector<float> shown, peaks, other;
+    std::vector<float> shown, peaks, other, average;
+    std::vector<int> age;
+    std::vector<double> best, steady;
+    int lastPos = -1;
     std::vector<double> freq;
 };

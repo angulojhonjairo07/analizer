@@ -15,7 +15,8 @@ struct Meters
     std::atomic<float> momentary { none }, shortTerm { none }, integrated { none }, lra { none },
                        truePeak { none }, samplePeak { none }, rms { none }, avgRms { none };
     std::atomic<int> clips { 0 };
-    std::atomic<int> partReset { 0 };  // 1 sonoridad, 2 picos, 4 DR
+    std::atomic<int> partReset { 0 };
+    std::array<std::atomic<float>, 4> burst {};  // picos L, R, M, S sin leer  // 1 sonoridad, 2 picos, 4 DR
     std::atomic<bool> resetRequest { false };
     std::array<std::atomic<float>, fftSize> ring {}, ringL {}, ringR {};
     std::atomic<float> dr { none };
@@ -74,6 +75,20 @@ struct Meters
         channels = std::min (channels, 2);
         if (channels < 1 || blockLen < 1) return;
         int w = ringPos.load();
+        float top[4] = {};
+        for (int i = 0; i < samples; ++i)
+        {
+            const float a = in[0][i], b = in[channels - 1][i];
+            top[0] = std::max (top[0], std::abs (a));
+            top[1] = std::max (top[1], std::abs (b));
+            top[2] = std::max (top[2], std::abs (a + b) * 0.5f);
+            top[3] = std::max (top[3], std::abs (a - b) * 0.5f);
+        }
+        for (size_t i = 0; i < 4; ++i)
+        {
+            float old = burst[i].load();
+            while (top[i] > old && ! burst[i].compare_exchange_weak (old, top[i])) {}
+        }
         for (int i = 0; i < samples; ++i)
         {
             float mono = 0.0f;

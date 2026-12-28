@@ -50,6 +50,14 @@ int main()
     check ("Informe LUFS", std::stod (r[4].second), -23, 0.1);
     check ("Informe DR seno", std::stod (r[10].second), 0, 0.1);
     check ("Comparacion A=B", compare (r, r)[4].second.find ("+0.00") != std::string::npos, 1, 0);
+    // Un pico de una sola muestra no se puede perder
+    m->prepare (48000);
+    for (auto& b : m->burst) b = 0.0f;
+    std::vector<float> spike (48000, 0.0f);
+    spike[12345] = 0.9f;
+    const float* two[] = { spike.data(), spike.data() };
+    m->process (two, 2, 48000);
+    check ("Pico de 1 muestra", m->burst[0].load(), 0.9, 0.001);
     std::printf ("Fallos: %d\n", fails);
     return fails != 0;
 }

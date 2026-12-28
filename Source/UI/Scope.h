@@ -16,18 +16,25 @@ struct Scope : public juce::Component
         }
         const Analysis before = last;
         last = analyze (L.data(), R.data(), sr, spec);
-        // Suaviza las lecturas segun la velocidad elegida
+        const auto raw = last.bands;
+        // Las lecturas usan un promedio FIJO: no cambian con la velocidad
         if (before.signal && last.signal)
         {
-            auto soft = [k] (double& now, double old) { if (now > -999 && old > -999) now = old + k * (now - old); };
-            soft (last.corr, before.corr); soft (last.width, before.width);
-            soft (last.balance, before.balance); soft (last.monoLoss, before.monoLoss);
-            for (size_t i = 0; i < 7; ++i) soft (last.bands[i], before.bands[i]);
+            auto soft = [] (double& now, double old, double amount) { if (now > -999 && old > -999) now = old + amount * (now - old); };
+            soft (last.corr, before.corr, 0.12); soft (last.width, before.width, 0.12);
+            soft (last.balance, before.balance, 0.12); soft (last.monoLoss, before.monoLoss, 0.12);
+            for (size_t i = 0; i < 7; ++i) soft (last.bands[i], before.bands[i], 0.05);
             for (size_t i = 0; i < 4; ++i)
             {
-                soft (last.band4[i], before.band4[i]);
-                if (last.has4[i] && before.has4[i]) soft (last.corr4[i], before.corr4[i]);
+                soft (last.band4[i], before.band4[i], 0.05);
+                if (last.has4[i] && before.has4[i]) soft (last.corr4[i], before.corr4[i], 0.12);
             }
+        }
+        // Barras del EQ: suben al instante, la velocidad solo cambia la caida
+        for (size_t i = 0; i < 7; ++i)
+        {
+            const double now = juce::jmax (-90.0, raw[i]);
+            eq[i] = now > eq[i] ? now : eq[i] + k * (now - eq[i]);
         }
         // THD solo con un tono quieto durante 1 s (20 lecturas)
         const bool same = last.tone && std::abs (last.hz - hz) < 0.5 && std::abs (last.level - level) < 0.1;
@@ -85,6 +92,7 @@ struct Scope : public juce::Component
 
     Meters& meters;
     Analysis last;
+    std::array<double, 7> eq { -90, -90, -90, -90, -90, -90, -90 };
     std::vector<float> L = std::vector<float> (Meters::fftSize), R = L;
     std::vector<std::complex<float>> spec = std::vector<std::complex<float>> (Meters::fftSize);
     std::array<float, 200> history {};
