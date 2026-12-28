@@ -72,7 +72,7 @@ void AnalyzerEditor::timerCallback()
               "LRA|" + range, "PLR|" + f (diff (tp, in), "dB") });
     set (2, { "RMS|" + f (m.rms, "dBFS"), "Sample Peak max|" + f (sp, "dBFS"),
               "True Peak max|" + f (tp, "dBTP"), "Crest Factor|" + crest });
-    const auto a = scope.update (processor.getSampleRate());
+    const auto a = scope.update (processor.getSampleRate(), processor.smoothing());
     auto num = [] (bool ok, double v, const char* u) { return ok ? juce::String (v, 2) + " " + u : juce::String(); };
     set (4, { "Correlacion|" + num (a.stereo, a.corr, ""), "Stereo Width (S/(M+S))|" + num (a.signal, a.width, "%"),
               "Balance (+ der.)|" + num (a.stereo, a.balance, "dB"), "Cambio en mono|" + num (a.signal, a.monoLoss, "dB") });
@@ -152,7 +152,11 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     g.drawImageWithin (juce::ImageCache::getFromMemory (logoBerman, (int) sizeof (logoBerman)), getWidth() / 2 - 120, 8, 240, 54,
                        juce::RectanglePlacement::centred);
     const int bi = juce::Font::bold | juce::Font::italic;
+    {
+    juce::Graphics::ScopedSaveState tall (g);  // letras mas altas, mismo ancho
+    g.addTransform (juce::AffineTransform::scale (1.0f, 1.5f, 0.0f, 35.0f));
     text ("Mide • Analiza • Mezcla • Mejora", { w - 290.0f, 20.0f, 280.0f, 30.0f }, 15.0f, juce::Colours::silver, bi, juce::Justification::centredRight);
+    }
 
     g.setColour (red);
     g.setColour (juce::Colour (0xff77777f));
@@ -166,7 +170,7 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     g.setColour (red);
     g.fillRect (8.0f, 70.0f, w - 16.0f, 2.0f);
     g.fillRect (8.0f, h - 53.0f, w - 16.0f, 1.0f);
-    text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R   v1.2", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);
+    text ("P R O F E S S I O N A L   A U D I O   A N A L Y Z E R   v1.4", { 0.0f, h - 52.0f, w, 18.0f }, 11.0f, juce::Colours::grey, juce::Font::bold, juce::Justification::centred);
     text ("DJ JHOON", { 14.0f, h - 52.0f, 150.0f, 18.0f }, 14.0f, juce::Colours::silver, bi, juce::Justification::centredLeft);
     text ("BERMAN RECORD", { w - 164.0f, h - 52.0f, 150.0f, 18.0f }, 13.0f, juce::Colours::silver, bi, juce::Justification::centredRight);
 }

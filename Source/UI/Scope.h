@@ -6,7 +6,7 @@ struct Scope : public juce::Component
 {
     explicit Scope (Meters& m) : meters (m) {}
 
-    Analysis update (double sr)
+    Analysis update (double sr, float k)
     {
         const int N = Meters::fftSize, start = meters.ringPos.load();
         for (int i = 0; i < N; ++i)
@@ -14,7 +14,21 @@ struct Scope : public juce::Component
             L[(size_t) i] = meters.ringL[(size_t) ((start + i) % N)].load();
             R[(size_t) i] = meters.ringR[(size_t) ((start + i) % N)].load();
         }
+        const Analysis before = last;
         last = analyze (L.data(), R.data(), sr, spec);
+        // Suaviza las lecturas segun la velocidad elegida
+        if (before.signal && last.signal)
+        {
+            auto soft = [k] (double& now, double old) { if (now > -999 && old > -999) now = old + k * (now - old); };
+            soft (last.corr, before.corr); soft (last.width, before.width);
+            soft (last.balance, before.balance); soft (last.monoLoss, before.monoLoss);
+            for (size_t i = 0; i < 7; ++i) soft (last.bands[i], before.bands[i]);
+            for (size_t i = 0; i < 4; ++i)
+            {
+                soft (last.band4[i], before.band4[i]);
+                if (last.has4[i] && before.has4[i]) soft (last.corr4[i], before.corr4[i]);
+            }
+        }
         // THD solo con un tono quieto durante 1 s (20 lecturas)
         const bool same = last.tone && std::abs (last.hz - hz) < 0.5 && std::abs (last.level - level) < 0.1;
         stable = same ? stable + 1 : 0;

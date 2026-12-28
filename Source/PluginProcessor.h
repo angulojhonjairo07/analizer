@@ -85,7 +85,14 @@ public:
     std::vector<std::complex<float>> refSpec;  // solo hilo de interfaz
 
     std::atomic<float> loopStart { 0.0f }, loopEnd { 1.0f };
-    float specCal = 5.0f;  // dB solo de dibujo
+    float specCal = 5.0f;
+    int genre = 0;  // perfil de la guia de 4 bandas
+    int speed = 1;  // 0 muy lenta, 1 lenta, 2 media, 3 rapida
+    float smoothing() const  // fraccion por cuadro, a 20 cuadros/s
+    {
+        const float tau[] = { 2.0f, 1.0f, 0.45f, 0.12f };
+        return 1.0f - std::exp (-0.05f / tau[juce::jlimit (0, 3, speed)]);
+    }  // dB solo de dibujo
     static juce::PropertiesFile::Options prefsOptions()
     {
         juce::PropertiesFile::Options o;
@@ -105,13 +112,15 @@ public:
         specTilt = f.getIntValue ("tilt", specTilt);
         target = f.getIntValue ("target", target);
         specCal = (float) f.getDoubleValue ("cal", specCal);
+        speed = f.getIntValue ("speed", speed);
+        genre = f.getIntValue ("genre", genre);
     }
     void savePrefs()
     {
         juce::PropertiesFile f (prefsOptions());
         f.setValue ("width", width); f.setValue ("height", height); f.setValue ("tab", tab);
         f.setValue ("mode", specMode); f.setValue ("tilt", specTilt);
-        f.setValue ("target", target); f.setValue ("cal", (double) specCal);
+        f.setValue ("target", target); f.setValue ("cal", (double) specCal); f.setValue ("speed", speed); f.setValue ("genre", genre);
         f.saveIfNeeded();
     }
 

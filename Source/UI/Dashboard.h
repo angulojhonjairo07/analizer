@@ -6,11 +6,15 @@ class Dashboard : public juce::Component
 {
 public:
     using R = juce::Rectangle<float>;
-    juce::ComboBox mono;
+    juce::ComboBox mono, genre;
     int page = 0;
 
     Dashboard (AnalyzerProcessor& p, Scope& s) : processor (p), scope (s)
     {
+        genre.addItemList ({ "General", "Trap", "Boom bap", "Reggaeton", "Detroit", "Dancehall", "Afrobeat", "Mi referencia" }, 1);
+        genre.setSelectedId (juce::jlimit (0, 7, p.genre) + 1, juce::dontSendNotification);
+        genre.onChange = [this] { processor.genre = genre.getSelectedId() - 1; repaint(); };
+        addAndMakeVisible (genre);
         addAndMakeVisible (mono);
         mono.addItemList ({ "Estereo", "Mono", "Solo L", "Solo R", "Mid", "Side", "Invertir R" }, 1);
         mono.setSelectedId (p.monitor + 1, juce::dontSendNotification);
@@ -49,6 +53,9 @@ public:
             const float each = all.getWidth() / (float) show.size();
             for (int i : show) box[i] = all.removeFromLeft (each);
         }
+        auto level4 = box[2].reduced (13.0f, 10.0f).withTrimmedTop (18.0f);
+        level4 = level4.removeFromBottom (level4.getHeight() * 0.52f).withTrimmedTop (6.0f);
+        genre.setBounds (level4.removeFromTop (20.0f).toNearestInt());
         auto m = box[11].reduced (12.0f);
         m.removeFromTop (20.0f);
         mono.setBounds (m.removeFromTop (juce::jmin (32.0f, m.getHeight() * 0.5f)).toNearestInt());
@@ -76,7 +83,9 @@ public:
             l = juce::jmax (l, std::abs (a)); r = juce::jmax (r, std::abs (b));
             md = juce::jmax (md, std::abs (a + b) * 0.5f); sd = juce::jmax (sd, std::abs (a - b) * 0.5f);
         }
-        level = { l, r, md, sd };
+        const float now4[] = { l, r, md, sd }, k = processor.smoothing();
+        for (size_t i = 0; i < 4; ++i)  // sube al instante, baja segun la velocidad
+            level[i] = now4[i] > level[i] ? now4[i] : level[i] + k * (now4[i] - level[i]);
         wave[(size_t) pos] = { l, r };
         pos = (pos + 1) % (int) wave.size();
         repaint();
@@ -160,19 +169,54 @@ public:
         {
             auto low = r.removeFromBottom (r.getHeight() * 0.52f).withTrimmedTop (6.0f);
             const char* four[] = { "BAJOS", "MEDIOS", "M.ALTOS", "BRILLO" };
+            low.removeFromTop (22.0f);  // hueco del selector de genero
+            // Guia: centro = equilibrado respecto al perfil habitual (orientativo)
+            // Perfiles orientativos: bajos, medios, medios altos, brillo (dB relativos)
+            const double profiles[7][4] = { { 5, 0, -3, -7 }, { 9, -2, -4, -7 }, { 6, 1, -4, -9 }, { 8, 0, -3, -7 },
+                                            { 7, -1, -1, -5 }, { 8, 0, -2, -6 }, { 6, 0, -2, -6 } };
+            const int pick = juce::jlimit (0, 7, processor.genre);
+            double usual[4];
+            for (int i = 0; i < 4; ++i) usual[i] = profiles[pick < 7 ? pick : 0][i];
+            const bool noRef = pick == 7 && (processor.refSpec.empty() || processor.refRate <= 0);
+            if (pick == 7 && ! noRef)  // medido de la referencia cargada
+            {
+                const double cut[] = { 20, 250, 2000, 6000, 20000 }, octs[] = { 3.644, 3.0, 1.585, 1.737 };
+                for (int i = 0; i < 4; ++i)
+                {
+                    double sum = 0;
+                    for (int k = 1; k < Meters::fftSize / 2; ++k)
+                    {
+                        const double f = k * processor.refRate / Meters::fftSize;
+                        if (f >= cut[i] && f < cut[i + 1]) sum += std::norm (processor.refSpec[(size_t) k]);
+                    }
+                    usual[i] = Meters::db (sum / octs[i]);
+                }
+                const double middle = (usual[0] + usual[1] + usual[2] + usual[3]) / 4.0;
+                for (auto& u : usual) u -= middle;
+            }
             double mean = 0;
-            for (double v : a.band4) mean += v / 4.0;
+            for (size_t i = 0; i < 4; ++i) mean += (a.band4[i] - usual[i]) / 4.0;
             const float bw4 = low.getWidth() / 4.0f;
             for (size_t i = 0; i < 4; ++i)
             {
                 auto col = low.removeFromLeft (bw4).reduced (2.0f, 0.0f);
-                const bool much = a.signal && a.band4[i] - mean > 8.0;
-                text (four[i], col.removeFromBottom (12.0f), 9.0f, much ? amber : juce::Colours::silver);
-                text (much ? "MUCHO" : "", col.removeFromTop (11.0f), 9.0f, amber);
-                // caida suave para que suba y baje
-                const float now = a.signal ? juce::jlimit (0.0f, 1.0f, (float) (a.band4[i] - 26.0) / 45.0f) : 0.0f;
-                fall[i] = juce::jmax (now, fall[i] - 0.04f);
-                led (col.reduced (bw4 * 0.12f, 0.0f), fall[i] * 36.0f - 36.0f, true);
+                const double dev = a.signal ? a.band4[i] - usual[i] - mean : 0.0;
+                const char* word = noRef ? "SIN REF" : ! a.signal ? "-" : dev > 4.0 ? "ALTO" : dev < -4.0 ? "BAJO" : "BIEN";
+                const auto colour = ! a.signal ? juce::Colours::grey : dev > 4.0 ? red : dev < -4.0 ? cyan : green;
+                text (four[i], col.removeFromBottom (12.0f), 9.0f, juce::Colours::silver);
+                text (word, col.removeFromTop (12.0f), 10.0f, colour);
+                auto track = col.reduced (bw4 * 0.14f, 2.0f);
+                g.setColour (juce::Colour (0xff222228));
+                g.fillRoundedRectangle (track, 3.0f);
+                g.setColour (juce::Colours::white.withAlpha (0.7f));
+                g.fillRect (track.getX() - 3.0f, track.getCentreY(), track.getWidth() + 6.0f, 1.0f);
+                if (a.signal)
+                {
+                    const float y = track.getCentreY() - (float) juce::jlimit (-12.0, 12.0, dev) / 12.0f * track.getHeight() * 0.45f;
+                    g.setColour (colour);
+                    g.fillRect (track.getX(), juce::jmin (y, track.getCentreY()), track.getWidth(), std::abs (y - track.getCentreY()));
+                    g.fillRect (track.getX() - 2.0f, y - 2.0f, track.getWidth() + 4.0f, 4.0f);
+                }
             }
         }
         const char* ch[] = { "L", "R", "M", "S" };

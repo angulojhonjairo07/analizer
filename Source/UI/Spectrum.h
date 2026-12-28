@@ -13,6 +13,14 @@ public:
         tilt.setSelectedId (p.specTilt + 1, juce::dontSendNotification);
         mode.onChange = [this] { processor.specMode = mode.getSelectedId() - 1; shown.clear(); update(); };
         tilt.onChange = [this] { processor.specTilt = tilt.getSelectedId() - 1; shown.clear(); update(); };
+        for (int v = 0; v <= 12; ++v) cal.addItem ("Cal +" + juce::String (v), v + 1);
+        speed.addItemList ({ "Muy lenta", "Lenta", "Media", "Rapida" }, 1);
+        cal.setSelectedId (juce::roundToInt (p.specCal) + 1, juce::dontSendNotification);
+        speed.setSelectedId (p.speed + 1, juce::dontSendNotification);
+        cal.onChange = [this] { processor.specCal = (float) (cal.getSelectedId() - 1); shown.clear(); update(); };
+        speed.onChange = [this] { processor.speed = speed.getSelectedId() - 1; };
+        addAndMakeVisible (cal);
+        addAndMakeVisible (speed);
         hold.onClick = [this] { peaks = shown; repaint(); };
         for (juce::Component* c : { (juce::Component*) &mode, (juce::Component*) &tilt, (juce::Component*) &hold, (juce::Component*) &freeze })
             addAndMakeVisible (c);
@@ -23,10 +31,10 @@ public:
     void resized() override
     {
         auto top = getLocalBounds().removeFromTop (26).reduced (4, 2);
-        freeze.setBounds (top.removeFromRight (70));
-        hold.setBounds (top.removeFromRight (60));
-        tilt.setBounds (top.removeFromRight (110).reduced (2, 0));
-        mode.setBounds (top.removeFromRight (110).reduced (2, 0));
+        freeze.setBounds (top.removeFromRight (68));
+        hold.setBounds (top.removeFromRight (48));
+        for (auto* box : { &speed, &cal, &tilt, &mode })
+            box->setBounds (top.removeFromRight (box == &cal ? 74 : box == &speed ? 86 : 92).reduced (2, 0));
     }
 
     void update()
@@ -62,7 +70,7 @@ public:
         if (shown.size() != now.size()) { shown = now; peaks = now; }
         for (size_t i = 0; i < now.size(); ++i)
         {
-            shown[i] = juce::jmax (now[i], shown[i] - 1.5f);  // caida 30 dB/s
+            shown[i] += processor.smoothing() * (now[i] - shown[i]);
             peaks[i] = juce::jmax (peaks[i], shown[i]);
         }
         other.clear();
@@ -92,7 +100,7 @@ public:
         area.removeFromLeft (26.0f);
         g.setColour (juce::Colours::white);
         g.setFont (juce::FontOptions (12.0f, juce::Font::bold));
-        g.drawText ("SPECTRUM (dB)", 10, 4, 120, 20, juce::Justification::centredLeft);
+        g.drawText ("SPECTRUM", 10, 4, 70, 20, juce::Justification::centredLeft);
         g.setFont (juce::FontOptions (10.0f));
         auto yOf = [&] (float d) { return area.getY() - area.getHeight() * juce::jlimit (-45.0f, 0.0f, d) / 45.0f; };
         for (int d = 0; d >= -45; d -= 5)
@@ -149,7 +157,7 @@ public:
 
 private:
     AnalyzerProcessor& processor;
-    juce::ComboBox mode, tilt;
+    juce::ComboBox mode, tilt, cal, speed;
     juce::TextButton hold { "PICOS" }, freeze { "CONGELAR" };
     std::vector<std::complex<float>> data = std::vector<std::complex<float>> (Meters::fftSize);
     std::vector<float> shown, peaks, other;
