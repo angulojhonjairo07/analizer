@@ -1,16 +1,20 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include "DSP/Meters.h"
 
 class AnalyzerProcessor : public juce::AudioProcessor
 {
 public:
     AnalyzerProcessor();
 
-    void prepareToPlay (double, int) override {}
+    void prepareToPlay (double sr, int) override { meters.prepare (sr); }
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     // Paso directo: el buffer no se toca, latencia cero.
-    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&) override
+    {
+        meters.process (b.getArrayOfReadPointers(), getTotalNumInputChannels(), b.getNumSamples());
+    }
     using juce::AudioProcessor::processBlock;
 
     juce::AudioProcessorEditor* createEditor() override;
@@ -27,5 +31,6 @@ public:
     void getStateInformation (juce::MemoryBlock&) override;
     void setStateInformation (const void*, int) override;
 
+    Meters meters;
     int width = 1200, height = 700, tab = 0;
 };

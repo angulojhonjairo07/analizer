@@ -1,6 +1,7 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "UI/Panel.h"
+#include "UI/Spectrum.h"
 
 class AnalyzerEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -16,4 +17,6 @@ private:
     AnalyzerProcessor& processor;
     juce::OwnedArray<juce::TextButton> tabs;
     juce::OwnedArray<Panel> panels;
+    Spectrum spectrum;
+    juce::TextButton resetButton { "REINICIAR" };
 };

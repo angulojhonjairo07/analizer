@@ -1,7 +1,10 @@
 #include "PluginEditor.h"
 
-AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p)
+AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p.meters, p)
 {
+    addChildComponent (spectrum);
+    addAndMakeVisible (resetButton);
+    resetButton.onClick = [this] { processor.meters.resetRequest = true; };
     int i = 0;
     for (auto* name : { "ANALYZER", "SPECTRUM", "LOUDNESS", "METERS", "STEREO",
                         "CORRELATION", "DYNAMICS", "QUALITY", "SETTINGS" })
@@ -16,7 +19,7 @@ AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p)
 
     auto add = [this] (const char* t, juce::StringArray rows) { addChildComponent (panels.add (new Panel (t, rows))); };
     add ("LUFS / LOUDNESS", { "Integrated", "Short-Term", "Momentary", "True Peak", "LRA", "PLR" }); // 0
-    add ("SPECTRUM ANALYZER", { "FFT / RTA (Fase 2)" });                                             // 1
+    add ("SPECTRUM ANALYZER", { "FFT" });                                             // 1
     add ("LEVEL METER", { "RMS", "Sample Peak", "True Peak", "Crest Factor" });                      // 2
     add ("STEREO FIELD", { "Stereo Width", "Balance L/R" });                                         // 3
     add ("PHASE CORRELATION", { "Correlacion", "Compatibilidad mono" });                             // 4
@@ -30,7 +33,7 @@ AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p)
     setSize (processor.width, processor.height);
     selectTab (processor.tab);
     timerCallback();
-    startTimerHz (4);
+    startTimerHz (20);
 }
 
 void AnalyzerEditor::selectTab (int index)
@@ -43,12 +46,29 @@ void AnalyzerEditor::selectTab (int index)
 
 void AnalyzerEditor::timerCallback()
 {
+    auto& m = processor.meters;
+    auto f = [] (float v, const char* unit)
+    {
+        return v <= Meters::none ? juce::String() : juce::String (v, 1) + " " + unit;
+    };
+    auto diff = [] (float a, float b) { return a <= Meters::none || b <= Meters::none ? Meters::none : a - b; };
+    auto set = [this] (int i, juce::StringArray rows)
+    {
+        if (panels[i]->rows != rows) { panels[i]->rows = rows; panels[i]->repaint(); }
+    };
+    const float tp = m.truePeak, sp = m.samplePeak, in = m.integrated;
+    const auto crest = f (diff (sp, m.avgRms), "dB"), range = f (m.lra, "LU");
+    set (0, { "Integrated|" + f (in, "LUFS"), "Short-Term|" + f (m.shortTerm, "LUFS"),
+              "Momentary|" + f (m.momentary, "LUFS"), "True Peak max|" + f (tp, "dBTP"),
+              "LRA|" + range, "PLR|" + f (diff (tp, in), "dB") });
+    set (2, { "RMS|" + f (m.rms, "dBFS"), "Sample Peak max|" + f (sp, "dBFS"),
+              "True Peak max|" + f (tp, "dBTP"), "Crest Factor|" + crest });
+    set (5, { "Dynamic Range", "Crest Factor|" + crest, "LRA|" + range });
+    set (6, { "THD+N", "Noise Floor", "SNR", "Clipping (muestras)|" + juce::String (m.clips.load()) });
     const double sr = processor.getSampleRate();
-    const juce::StringArray rows {
-        "Sample Rate|" + (sr > 0 ? juce::String ((int) sr) + " Hz" : juce::String()),
-        "Canales|" + juce::String (processor.getTotalNumInputChannels()),
-        "Bit Depth" };  // el host entrega float; el formato original no se conoce
-    if (panels[7]->rows != rows) { panels[7]->rows = rows; panels[7]->repaint(); }
+    set (7, { "Sample Rate|" + (sr > 0 ? juce::String ((int) sr) + " Hz" : juce::String()),
+              "Canales|" + juce::String (processor.getTotalNumInputChannels()), "Bit Depth" });
+    if (spectrum.isVisible()) spectrum.repaint();
 }
 
 void AnalyzerEditor::resized()
@@ -64,7 +84,15 @@ void AnalyzerEditor::resized()
     area.removeFromBottom (26);
 
     for (auto* p : panels) p->setVisible (false);
-    auto place = [this] (int i, juce::Rectangle<int> r) { panels[i]->setBounds (r); panels[i]->setVisible (true); };
+    spectrum.setVisible (false);
+    resetButton.setBounds (getWidth() - 118, getHeight() - 32, 110, 24);
+    auto place = [this] (int i, juce::Rectangle<int> r)
+    {
+        juce::Component* view = panels[i];
+        if (i == 1) view = &spectrum;
+        view->setBounds (r);
+        view->setVisible (true);
+    };
 
     if (processor.tab == 0)
     {
@@ -101,7 +129,7 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     text ("AUDIO ANALYZER PRO", title, 18.0f, juce::Colour (0xffff2a2a), juce::Justification::centredLeft);
     text ("BERMAN RECORD", header, 22.0f, juce::Colours::silver, juce::Justification::centred);
     text ("MIDE • ANALIZA • MEZCLA • MEJORA", header, 14.0f, juce::Colours::silver, juce::Justification::centredRight);
-    text ("FASE 1: interfaz. Las mediciones N/A aun no estan implementadas.",
+    text ("FASE 2. Las mediciones N/A aun no estan implementadas.",
           area.removeFromBottom (26), 12.0f, juce::Colours::orange, juce::Justification::centred);
 
     g.setColour (juce::Colour (0xffb3121a));
