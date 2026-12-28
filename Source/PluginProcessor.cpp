@@ -3,7 +3,25 @@
 AnalyzerProcessor::AnalyzerProcessor()
     : AudioProcessor (BusesProperties()
           .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)) {}
+          .withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+{
+    formats.registerBasicFormats();
+}
+
+bool AnalyzerProcessor::loadFile (const juce::File& f)
+{
+    auto* r = formats.createReaderFor (f);
+    if (r == nullptr) return false;
+    transport.stop();
+    transport.setSource (nullptr);
+    const double rate = r->sampleRate;
+    source = std::make_unique<juce::AudioFormatReaderSource> (r, true);
+    if (! reader.isThreadRunning()) reader.startThread();
+    transport.setSource (source.get(), 32768, &reader, rate);
+    fileName = f.getFileName();
+    meters.resetRequest = true;
+    return true;
+}
 
 bool AnalyzerProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {

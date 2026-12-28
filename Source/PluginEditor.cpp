@@ -1,7 +1,10 @@
 #include "PluginEditor.h"
 
-AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p.meters, p)
+AnalyzerEditor::AnalyzerEditor (AnalyzerProcessor& p) : AudioProcessorEditor (p), processor (p), spectrum (p.meters, p), scope (p.meters), fileBar (p)
 {
+    addAndMakeVisible (fileBar);
+    addChildComponent (fileBar.view);
+    addChildComponent (scope);
     addChildComponent (spectrum);
     addAndMakeVisible (resetButton);
     resetButton.onClick = [this] { processor.meters.resetRequest = true; };
@@ -63,8 +66,12 @@ void AnalyzerEditor::timerCallback()
               "LRA|" + range, "PLR|" + f (diff (tp, in), "dB") });
     set (2, { "RMS|" + f (m.rms, "dBFS"), "Sample Peak max|" + f (sp, "dBFS"),
               "True Peak max|" + f (tp, "dBTP"), "Crest Factor|" + crest });
-    set (5, { "Dynamic Range", "Crest Factor|" + crest, "LRA|" + range });
-    set (6, { "THD+N", "Noise Floor", "SNR", "Clipping (muestras)|" + juce::String (m.clips.load()) });
+    const auto a = scope.update (processor.getSampleRate());
+    auto num = [] (bool ok, double v, const char* u) { return ok ? juce::String (v, 2) + " " + u : juce::String(); };
+    set (4, { "Correlacion|" + num (a.stereo, a.corr, ""), "Stereo Width (S/(M+S))|" + num (a.signal, a.width, "%"),
+              "Balance (+ der.)|" + num (a.stereo, a.balance, "dB"), "Cambio en mono|" + num (a.signal, a.monoLoss, "dB") });
+    set (5, { "DR (estilo TT)|" + f (m.dr, "dB"), "Crest Factor|" + crest, "LRA|" + range });
+    set (6, { "THD|" + num (a.tone, a.thd, "%"), "THD+N|" + num (a.tone, a.thdn, "%"), "Noise Floor", "SNR", "Clipping (muestras)|" + juce::String (m.clips.load()) });
     const double sr = processor.getSampleRate();
     set (7, { "Sample Rate|" + (sr > 0 ? juce::String ((int) sr) + " Hz" : juce::String()),
               "Canales|" + juce::String (processor.getTotalNumInputChannels()), "Bit Depth" });
@@ -84,12 +91,16 @@ void AnalyzerEditor::resized()
     area.removeFromBottom (26);
 
     for (auto* p : panels) p->setVisible (false);
+    fileBar.setBounds (8, getHeight() - 32, getWidth() - 132, 24);
+    fileBar.view.setBounds (getLocalBounds().reduced (60, 120));
     spectrum.setVisible (false);
+    scope.setVisible (false);
     resetButton.setBounds (getWidth() - 118, getHeight() - 32, 110, 24);
     auto place = [this] (int i, juce::Rectangle<int> r)
     {
         juce::Component* view = panels[i];
         if (i == 1) view = &spectrum;
+        if (i == 3) view = &scope;
         view->setBounds (r);
         view->setVisible (true);
     };
@@ -129,7 +140,7 @@ void AnalyzerEditor::paint (juce::Graphics& g)
     text ("AUDIO ANALYZER PRO", title, 18.0f, juce::Colour (0xffff2a2a), juce::Justification::centredLeft);
     text ("BERMAN RECORD", header, 22.0f, juce::Colours::silver, juce::Justification::centred);
     text ("MIDE • ANALIZA • MEZCLA • MEJORA", header, 14.0f, juce::Colours::silver, juce::Justification::centredRight);
-    text ("FASE 2. Las mediciones N/A aun no estan implementadas.",
+    text ("",
           area.removeFromBottom (26), 12.0f, juce::Colours::orange, juce::Justification::centred);
 
     g.setColour (juce::Colour (0xffb3121a));

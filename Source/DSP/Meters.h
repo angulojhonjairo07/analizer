@@ -16,7 +16,8 @@ struct Meters
                        truePeak { none }, samplePeak { none }, rms { none }, avgRms { none };
     std::atomic<int> clips { 0 };
     std::atomic<bool> resetRequest { false };
-    std::array<std::atomic<float>, fftSize> ring {};
+    std::array<std::atomic<float>, fftSize> ring {}, ringL {}, ringR {};
+    std::atomic<float> dr { none };
     std::atomic<int> ringPos { 0 };
 
     static double db (double power)   { return power > 1e-20 ? 10.0 * std::log10 (power) : none; }
@@ -51,6 +52,7 @@ struct Meters
         state = {}; hist = {}; kBlocks = {}; rBlocks = {}; iCount = {}; iSum = {}; sCount = {}; sSum = {};
         n = blocks = histPos = 0; kAcc = rAcc = totalR = 0.0; totalN = 0; peak = tp = 0.0f;
         clips = 0;
+        drCount = {}; drPow = {}; drSum = 0; drN = 0; drPeak = first = second = 0; dr = none;
         for (auto* a : { &momentary, &shortTerm, &integrated, &lra, &truePeak, &samplePeak, &rms, &avgRms })
             a->store (none);
     }
@@ -83,6 +85,14 @@ struct Meters
             }
             histPos = (histPos + 1) % taps;
             ring[w].store (mono, std::memory_order_relaxed);
+            ringL[w].store (in[0][i], std::memory_order_relaxed);
+            ringR[w].store (in[channels - 1][i], std::memory_order_relaxed);
+            for (int c = 0; c < channels; ++c)
+            {
+                drPeak = std::max (drPeak, std::abs (in[c][i]));
+                drSum += (double) in[c][i] * in[c][i] / channels;
+            }
+            if (++drN == blockLen * 30) finishDr();
             w = (w + 1) % fftSize;
             if (++n == blockLen) finishBlock();
         }
@@ -144,6 +154,30 @@ private:
         return std::max (0, (int) ((lufs (s / c) - offset + 70.0) * 10.0));
     }
 
+    // DR estilo TT: bloques de 3 s, 20 % mas fuerte, segundo pico mas alto
+    void finishDr()
+    {
+        const double p = 2.0 * drSum / drN;
+        if (p > 1e-9)
+        {
+            const int b = std::max (0, std::min (999, (int) ((db (p) + 90.0) * 10.0)));
+            drCount[b] += 1; drPow[b] += p;
+            if (drPeak >= first) { second = first; first = drPeak; }
+            else second = std::max (second, drPeak);
+            double total = 0, used = 0, s = 0;
+            for (auto c : drCount) total += c;
+            const double want = std::max (1.0, std::floor (total * 0.2));
+            for (int i = 999; i >= 0 && used < want; --i)
+                if (drCount[i] > 0)
+                {
+                    const double take = std::min (drCount[i], want - used);
+                    s += drPow[i] / drCount[i] * take; used += take;
+                }
+            if (total >= 2) dr = (float) (db ((double) second * second) - db (s / used));
+        }
+        drSum = 0; drN = 0; drPeak = 0;
+    }
+
     void finishBlock()
     {
         kBlocks[blocks % 30] = kAcc / n; rBlocks[blocks % 30] = rAcc / n;
@@ -184,6 +218,10 @@ private:
         }
     }
 
+    Count drCount {}, drPow {};
+    double drSum = 0;
+    int drN = 0;
+    float drPeak = 0, first = 0, second = 0;
     Coef shelf {}, high {};
     std::array<std::array<State, 2>, 2> state {};
     std::array<std::array<float, taps>, 2> hist {};

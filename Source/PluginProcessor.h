@@ -7,12 +7,17 @@ class AnalyzerProcessor : public juce::AudioProcessor
 public:
     AnalyzerProcessor();
 
-    void prepareToPlay (double sr, int) override { meters.prepare (sr); }
-    void releaseResources() override {}
+    void prepareToPlay (double sr, int block) override { meters.prepare (sr); transport.prepareToPlay (block, sr); }
+    void releaseResources() override { transport.releaseResources(); }
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     // Paso directo: el buffer no se toca, latencia cero.
     void processBlock (juce::AudioBuffer<float>& b, juce::MidiBuffer&) override
     {
+        if (transport.isPlaying())  // solo hay archivo en Standalone
+        {
+            juce::AudioSourceChannelInfo info (b);
+            transport.getNextAudioBlock (info);
+        }
         meters.process (b.getArrayOfReadPointers(), getTotalNumInputChannels(), b.getNumSamples());
     }
     using juce::AudioProcessor::processBlock;
@@ -32,5 +37,13 @@ public:
     void setStateInformation (const void*, int) override;
 
     Meters meters;
+    juce::AudioFormatManager formats;
+    juce::TimeSliceThread reader { "lectura" };
+    std::unique_ptr<juce::AudioFormatReaderSource> source;
+    juce::AudioTransportSource transport;
+    juce::String fileName;
+    bool loadFile (const juce::File&);
+    ~AnalyzerProcessor() override { transport.setSource (nullptr); reader.stopThread (2000); }
+
     int width = 1200, height = 700, tab = 0;
 };

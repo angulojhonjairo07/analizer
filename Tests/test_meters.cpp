@@ -1,6 +1,7 @@
 #include "../Source/DSP/Meters.h"
 #include <cstdio>
 #include <memory>
+#include "../Source/Reports/Report.h"
 
 int fails = 0;
 void check (const char* name, double got, double want, double tol)
@@ -40,6 +41,15 @@ int main()
     for (int i = 0; i < 1024; ++i) d[i] = { (float) std::sin (6.2831853 * 64 * i / 1024), 0 };
     Meters::fft (d);
     check ("FFT bin 64", std::abs (d[64]), 512, 0.5);
+    // Informe de un archivo de 12 s y DR de una senoidal (0 dB)
+    std::vector<float> x (48000 * 12);
+    for (size_t i = 0; i < x.size(); ++i) x[i] = (float) (a * std::sin (6.283185307179586 * 1000 * i / 48000));
+    Offline off (48000);
+    off.add (x.data(), x.data(), (int) x.size(), 2);
+    const auto r = off.finish ("seno.wav", 24, false);
+    check ("Informe LUFS", std::stod (r[4].second), -23, 0.1);
+    check ("Informe DR seno", std::stod (r[10].second), 0, 0.1);
+    check ("Comparacion A=B", compare (r, r)[4].second.find ("+0.00") != std::string::npos, 1, 0);
     std::printf ("Fallos: %d\n", fails);
     return fails != 0;
 }
